@@ -187,7 +187,7 @@ class Game {
 
   constructor(private readonly world: World, characters: Awaited<ReturnType<typeof loadCharacters>>, private readonly service: RunService, private run: RunView) {
     const A = world.anchors;
-    const hero = new Character(characters.get("hero"), { Shirt: "#272930", Pants: "#20242d", Belt: "#17171a", Skin: "#864b32" }, 1.8, true);
+    const hero = new Character(characters.get("courier"), { Shirt: "#393b3f", Pants: "#282c35", Skin: "#874b32" }, 1.8, true);
     hero.play("Idle");
     scene.add(hero.root);
     this.player = new Player(hero, camera, world.collision, () => audio.play("footstep", 0.22));
@@ -196,14 +196,14 @@ class Game {
     this.heroFill = new THREE.PointLight("#dae2ff", 3.3, 7, 1.4);
     scene.add(this.heroFill);
 
-    this.ray = new Character(characters.get("ray"), undefined, 1.84);
+    this.ray = new Character(characters.get("contact"), { Shirt: "#95382a", Skin: "#78462c" }, 1.84);
     this.ray.root.position.copy(A.ray);
     this.ray.root.rotation.y = A.rayYaw;
     this.ray.play("Idle");
     scene.add(this.ray.root);
     world.collision.addCentered(A.ray.x, A.ray.z, 0.7, 0.7);
 
-    const crowdKinds: CharacterKind[] = ["crowd_a", "crowd_b", "crowd_c"];
+    const crowdKinds: CharacterKind[] = ["resident", "local", "resident", "contact"];
     const tints = [
       { Shirt: "#2b5d8a", Pants: "#1a1a22" }, { Shirt: "#7a1c4a", Pants: "#2a2420" }, { Shirt: "#d0c7b4", Pants: "#3a3f4a" },
       { Shirt: "#1e4a2a", Pants: "#14141a" }, { Shirt: "#c45a1a", Pants: "#22262e" }, { Shirt: "#3b3b40", Pants: "#4a3a2a" },
@@ -218,12 +218,12 @@ class Game {
       this.npcs.push({ character, update: (delta) => character.update(delta) });
     });
     for (let index = 0; index < 6; index++) {
-      const character = new Character(characters.get(crowdKinds[index % 3]), tints[(index + 3) % tints.length], 1.66 + (index % 3) * 0.06);
+      const character = new Character(characters.get(crowdKinds[(index+1) % crowdKinds.length]), { ...tints[(index + 3) % tints.length], Skin: ["#c58d65","#7c4934","#a86a4a"][index%3] }, 1.66 + (index % 3) * 0.06);
       const lane = A.walkLanes[index % 2] + (Math.random() - 0.5) * 0.6;
       let direction = index % 3 === 0 ? -1 : 1;
       const speed = 1.15 + Math.random() * 0.5;
       character.root.position.set(-40 + index * 14, LAYOUT.sidewalkHeight, lane);
-      character.play("Walk", { timeScale: speed / 1.3 });
+      character.play("Walk", { timeScale: speed / 1.33 });
       scene.add(character.root);
       this.npcs.push({
         character,
@@ -235,7 +235,7 @@ class Game {
           if (root.position.x > 41) direction = -1;
           if (root.position.x < -41) direction = 1;
           root.rotation.y = direction > 0 ? Math.PI / 2 : -Math.PI / 2;
-          character.play(close ? "Idle" : "Walk", { timeScale: close ? 1 : speed / 1.3 });
+          character.play(close ? "Idle" : "Walk", { timeScale: close ? 1 : speed / 1.33 });
           character.update(delta);
         },
       });
@@ -613,8 +613,13 @@ class Game {
     this.player.frozen = !input.enabled;
     this.player.update(delta, input);
     this.heroFill.position.copy(this.player.position).add(new THREE.Vector3(0, 2.4, 0)).addScaledVector(camera.getWorldDirection(new THREE.Vector3()), -1.2);
-    for (const npc of this.npcs) npc.update(delta);
-    this.ray.update(delta);
+    const seeStreet = this.doorOpen || !this.player.indoors;
+    for (const npc of this.npcs) {
+      npc.character.root.visible = seeStreet;
+      if (seeStreet) npc.update(delta);
+    }
+    this.ray.root.visible = seeStreet;
+    if (seeStreet) this.ray.update(delta);
 
     if (!this.wentOutside && this.doorOpen && this.player.position.z > 0.3) {
       this.wentOutside = true;

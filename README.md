@@ -53,7 +53,9 @@ phones (on-screen joystick and buttons) and picks a graphics tier automatically 
 Trades go through the live API when it is reachable. When it is not (for example on Vercel preview deployments), the
 same economy engine runs in the browser, so the demo always plays. `?quality=low|medium|high` forces a tier.
 
-Character and prop models are converted from the Unity source assets with Blender:
+The browser game uses an original Blender rig, characters, room and traffic model. See [the art build instructions](scripts/art/README.md) for regeneration and tests. The browser and Unity art pipelines are separate.
+
+The shared prop library and legacy character models can be converted from the Unity source assets with Blender:
 
 ```bash
 pip install bpy                          # Blender as a Python module

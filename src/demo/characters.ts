@@ -1,20 +1,43 @@
-import { dressPlayer } from "./wardrobe";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { lightPoolTexture } from "./textures";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 
-export type CharacterKind = "hero" | "ray" | "crowd_a" | "crowd_b" | "crowd_c";
-export type AnimationName = "Idle" | "Walk" | "PickUp" | "Victory" | "Defeat" | "Punch";
+export type CharacterKind = "courier" | "contact" | "resident" | "local";
+export type AnimationName = "Idle" | "Walk" | "Run";
 
-const loader = new GLTFLoader();
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
 export async function loadGltf(url: string): Promise<GLTF> {
   return loader.loadAsync(url);
 }
 
-/** A skinned character instance with simple cross-faded animation states. */
+let weave: THREE.CanvasTexture | undefined;
+function garmentWeave() {
+  if (weave) return weave;
+  const tile = document.createElement("canvas");
+  tile.width = tile.height = 256;
+  const ctx = tile.getContext("2d")!;
+  let seed = 131;
+  for (let y = 0; y < 256; y++) {
+    for (let x = 0; x < 256; x += 2) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const value = Math.floor(178 + (seed >>> 26) + ((x + y) % 4) * 4);
+      ctx.fillStyle = "rgb(" + value + "," + value + "," + value + ")";
+      ctx.fillRect(x,y,2,1);
+    }
+  }
+  weave = new THREE.CanvasTexture(tile);
+  weave.wrapS = weave.wrapT = THREE.RepeatWrapping;
+  weave.repeat.set(2,2);
+  weave.anisotropy = 4;
+  weave.colorSpace = THREE.SRGBColorSpace;
+  return weave;
+}
+
 let contact: THREE.MeshBasicMaterial | undefined;
+/** A skinned character instance with cross-faded animation states. */
 export class Character {
   readonly root = new THREE.Group();
   private readonly mixer: THREE.AnimationMixer;
@@ -34,19 +57,20 @@ export class Character {
         const copy = (material as THREE.MeshStandardMaterial).clone();
         const color = tint?.[copy.name];
         if (color) copy.color.set(color);
-        copy.envMapIntensity = 0.6;
+        if (["Shirt","Canvas","Rib","Pants","Peak"].includes(copy.name)) {
+          copy.map = garmentWeave();
+          if (player) {
+            copy.bumpMap = copy.map;
+            copy.bumpScale = .0009;
+          }
+        }
+        copy.envMapIntensity = copy.metalness > .4 ? 1.35 : .6;
         return copy;
       };
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(adopt) : adopt(mesh.material);
     });
-    // Normalize to a real-world height (the source rigs animate their own root scale, so scale the wrapper).
-    const head = model.getObjectByName("Head");
-    if (head) head.scale.multiplyScalar(.51);
-    model.updateMatrixWorld(true);
-    const bounds = new THREE.Box3().setFromObject(model, true);
-    const measured = bounds.max.y - bounds.min.y;
-    if (measured > 0.1) model.scale.setScalar(height / measured);
-    if (player) dressPlayer(model);
+    // The Blender rig uses metres, with the soles on the ground.
+    model.scale.multiplyScalar(height / 1.812);
     this.root.add(model);
     contact ??= new THREE.MeshBasicMaterial({map: lightPoolTexture(), color: 0x000000, transparent: true, opacity: .88, depthWrite: false});
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.38, .94), contact);
@@ -86,16 +110,11 @@ export interface CharacterLibrary {
 }
 
 export async function loadCharacters(onProgress: (done: number, total: number) => void): Promise<CharacterLibrary> {
-  const kinds: CharacterKind[] = ["hero", "ray", "crowd_a", "crowd_b", "crowd_c"];
+  const kinds: CharacterKind[] = ["courier", "contact", "resident", "local"];
   const loaded = new Map<CharacterKind, GLTF>();
   let done = 0;
   await Promise.all(kinds.map(async (kind) => {
     const asset = await loadGltf(`/demo/assets/models/${kind}.glb`);
-    // Scale tracks override the bind pose. Adjust once per asset, never per NPC.
-    for (const clip of asset.animations) {
-      const track = clip.tracks.find(t => t.name === "Head.scale");
-      if (track) track.values = track.values.map(value => value * .51);
-    }
     loaded.set(kind, asset);
     onProgress(++done, kinds.length);
   }));
@@ -103,7 +122,7 @@ export async function loadCharacters(onProgress: (done: number, total: number) =
 }
 
 export async function loadProps(): Promise<Map<string, THREE.Object3D>> {
-  const gltf = await loadGltf("/demo/assets/models/props.glb");
+  const [gltf, room, coupe] = await Promise.all(["props","room","fastback"].map(name => loadGltf("/demo/assets/models/" + name + ".glb")));
   const props = new Map<string, THREE.Object3D>();
   // The kit ships tiny pixel-art atlases with nearest filtering; scaled up to street size that reads as blocky
   // pixels. Smooth filtering with mipmaps keeps the colours and loses the stair-stepping.
@@ -121,5 +140,7 @@ export async function loadProps(): Promise<Map<string, THREE.Object3D>> {
     }
   });
   for (const child of gltf.scene.children) props.set(child.name.replace(/\.?\d{3}$/, ""), child);
+  props.set("room", room.scene);
+  props.set("fastback", coupe.scene);
   return props;
 }

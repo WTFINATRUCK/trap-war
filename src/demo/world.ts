@@ -178,6 +178,12 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   const collision = new Collision();
   const random = rng(20261106);
   const batch = new StaticBatch();
+  const fittings = new StaticBatch();
+  const street = new THREE.Group();
+  const furnitureGroup = new THREE.Group();
+  street.name = "Block";
+  furnitureGroup.name = "Interior";
+  scene.add(street, furnitureGroup);
   const animated: Array<(delta: number, elapsed: number, player: THREE.Vector3) => void> = [];
   const markers = new Map<string, THREE.Object3D>();
   const L = LAYOUT;
@@ -235,7 +241,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   road.rotation.x = -Math.PI / 2;
   road.position.set(0, 0.002, (L.northCurb + L.southCurb) / 2);
   road.receiveShadow = true;
-  scene.add(road);
+  street.add(road);
 
   // Wet-road reflections: a mirror just under the semi-transparent asphalt picks up neon, lamps and headlights.
   const reflector = new Reflector(new THREE.PlaneGeometry(roadLength, L.southCurb - L.northCurb), {
@@ -246,12 +252,12 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   reflector.rotation.x = -Math.PI / 2;
   reflector.position.set(0, -0.01, (L.northCurb + L.southCurb) / 2);
   reflector.visible = highQuality;
-  scene.add(reflector);
+  street.add(reflector);
   const roadUnderlay = plane(roadLength, L.southCurb - L.northCurb, new THREE.MeshBasicMaterial({ color: "#0d0d10" }));
   roadUnderlay.rotation.x = -Math.PI / 2;
   roadUnderlay.position.set(0, -0.012, (L.northCurb + L.southCurb) / 2);
   roadUnderlay.visible = !highQuality;
-  scene.add(roadUnderlay);
+  street.add(roadUnderlay);
 
   const paintYellow = new THREE.MeshStandardMaterial({ color: "#d9a520", roughness: 0.6, emissive: "#3a2a05" });
   const paintWhite = new THREE.MeshStandardMaterial({ color: "#d8d8d2", roughness: 0.6, emissive: "#222" });
@@ -273,7 +279,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
     const walk = new THREE.Mesh(new THREE.BoxGeometry(roadLength, L.sidewalkHeight, maxZ - minZ), sidewalkMaterial);
     walk.position.set(0, L.sidewalkHeight / 2, (minZ + maxZ) / 2);
     walk.receiveShadow = true;
-    scene.add(walk);
+    street.add(walk);
     collision.addFloor(-roadLength / 2, roadLength / 2, minZ, maxZ, L.sidewalkHeight);
   }
   batch.box(roadLength, L.sidewalkHeight + 0.02, 0.22, curbMaterial, 0, 0, L.northCurb - 0.11);
@@ -283,7 +289,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   const facadeStyles: Array<{ style: FacadeStyle; textures: ReturnType<typeof facadeTexture>; material: THREE.MeshStandardMaterial }> = [];
   (["brick", "brick", "stucco", "panel", "brick", "stucco"] as FacadeStyle[]).forEach((style, index) => {
     const textures = facadeTexture(style, 100 + index * 17);
-    const material = new THREE.MeshStandardMaterial({ map: textures.map, emissiveMap: textures.emissive, emissive: new THREE.Color(1.6, 1.6, 1.6), roughness: 0.9, envMapIntensity: 0.4 });
+    const material = new THREE.MeshStandardMaterial({ map: textures.map, bumpMap: textures.map, bumpScale: .023, emissiveMap: textures.emissive, emissive: new THREE.Color(1.6, 1.6, 1.6), roughness: 0.9, envMapIntensity: 0.4 });
     facadeStyles.push({ style, textures, material });
   });
   const tileX = 12;
@@ -346,6 +352,26 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
     }
     if (random() > 0.45) batch.box(1.6, 1, 1.2, trimMaterial, lot.minX + 1.5 + random() * 3, height + 0.3, (minZ + maxZ) / 2 + (random() - 0.5) * 6);
 
+    // Brick courses, stone sills and roof drainage follow the 3 m window grid.
+    if (Math.abs(lot.minX) < 58) {
+      const out = north ? 1 : -1;
+      for (let i=0; i<lot.floors; i++) {
+        const y = L.groundFloor+i*L.floorHeight;
+        for (let x=Math.ceil((lot.minX-.6)/3)*3+1.5; x<lot.maxX-.83; x+=3) {
+          if (x < lot.minX+.83) continue;
+          batch.box(1.88,.115,.32,groundFloorMaterial,x,y+.51,facadeZ+out*.112);
+          batch.box(1.96,.16,.19,trimMaterial,x,y+2.66,facadeZ+out*.065);
+          if (i === 0 && Math.round(x/3)%4 === 0) {
+            batch.box(.83,.44,.59,groundFloorMaterial,x,y+.63,facadeZ+out*.25);
+            for (let k=0;k<6;k++) batch.box(.71,.032,.045,trimMaterial,x,y+.69+k*.054,facadeZ+out*.556);
+          }
+        }
+      }
+      const pipeX = lot.minX+.19;
+      batch.add(new THREE.CylinderGeometry(.059,.059,height-.2,10),fireEscapeMaterial,
+        new THREE.Matrix4().makeTranslation(pipeX,height*.5+.1,facadeZ+out*.118));
+      for (let y=.51; y<height; y+=2.05) batch.box(.184,.061,.2,trimMaterial,pipeX,y,facadeZ+out*.115);
+    }
     // Fire escape on some facades
     if (lot.floors >= 3 && random() > 0.55 && Math.abs(lot.minX) < 60) {
       const fx = lot.minX + 1.5 + random() * Math.max(0.5, lot.maxX - lot.minX - 6);
@@ -356,7 +382,12 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
         batch.box(3.4, 0.05, 0.05, fireEscapeMaterial, fx + 1.7, y + 1, facadeZ + out * 1.08);
         for (let post = 0; post <= 4; post++) batch.box(0.04, 1, 0.04, fireEscapeMaterial, fx + post * 0.85, y, facadeZ + out * 1.08);
         const ladder = new THREE.Matrix4().compose(new THREE.Vector3(fx + 1.7, y + 1.6, facadeZ + out * 0.6), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.85), new THREE.Vector3(1, 1, 1));
-        batch.add(new THREE.BoxGeometry(0.08, 3.6, 0.5), fireEscapeMaterial, ladder);
+        for (const side of [-.26,.26]) {
+          batch.add(new THREE.BoxGeometry(.059,4.13,.05),fireEscapeMaterial,
+            ladder.clone().multiply(new THREE.Matrix4().makeTranslation(0,0,side)));
+        }
+        for (let rung=-6; rung<=6; rung++) batch.add(new THREE.BoxGeometry(.068,.045,.53),fireEscapeMaterial,
+          ladder.clone().multiply(new THREE.Matrix4().makeTranslation(0,rung*.318,0)));
       }
     }
 
@@ -379,26 +410,38 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
       const shutter = plane(width - 1.2, 3.1, new THREE.MeshStandardMaterial({ map: shutterTexture(seed, shop.tag), roughness: 0.6, metalness: 0.5 }));
       shutter.position.set(cx, 1.55 + 0.1, face);
       shutter.rotation.y = yaw;
-      scene.add(shutter);
+      street.add(shutter);
     } else {
       const glassWidth = width - 1.6;
-      const glass = plane(glassWidth, 2.7, new THREE.MeshStandardMaterial({ map: storefrontTexture(seed, shop.tint ?? "#806040"), emissiveMap: storefrontTexture(seed, shop.tint ?? "#806040"), emissive: new THREE.Color(0.72, 0.68, 0.62), roughness: 0.15, metalness: 0.1 }));
+      const shopGlass = storefrontTexture(seed, shop.tint ?? "#806040");
+      const glass = plane(glassWidth, 2.7, new THREE.MeshStandardMaterial({ map: shopGlass, emissiveMap: shopGlass, emissive: new THREE.Color(0.72, 0.68, 0.62), roughness: 0.15, metalness: 0.1 }));
       glass.position.set(cx, 1.5 + 0.1, face);
       glass.rotation.y = yaw;
-      scene.add(glass);
+      street.add(glass);
+      for (let post=0; post<=4; post++) {
+        const x=cx+glassWidth*(post/4-.5);
+        batch.box(.081,2.73,.145,trimMaterial,x,.21,face+out*.052);
+      }
+      batch.box(glassWidth,.055,.114,trimMaterial,cx,2.48,face+out*.055);
+      const entry=cx-glassWidth*.25;
+      batch.box(1.12,2.3,.083,fireEscapeMaterial,entry,.16,face+out*.094);
+      batch.box(.96,1.56,.032,groundFloorMaterial,entry,.79,face+out*.147);
+      for (const dx of [-.55,.55]) batch.box(.075,2.37,.201,trimMaterial,entry+dx,.16,face+out*.109);
+      batch.box(.043,.5,.07,curbMaterial,entry+.357,.965,face+out*.194);
+      batch.box(1.27,.076,.55,curbMaterial,entry,.15,face+out*.23);
       batch.box(glassWidth + 0.3, 0.18, 0.3, trimMaterial, cx, 2.85, facadeZ + out * 0.12);
       batch.box(glassWidth + 0.3, 0.5, 0.3, trimMaterial, cx, 0, facadeZ + out * 0.12);
       if (shop.sign) {
         const sign = plane(Math.min(width - 1, 9), 0.95, unlit(signBoardTexture(shop.sign, "#141414", "#e8e2d4"), 0.85, false));
         sign.position.set(cx, 3.55, face + out * 0.02);
         sign.rotation.y = yaw;
-        scene.add(sign);
+        street.add(sign);
       }
       if (shop.neon && Math.abs(cx) < 60) {
         const neon = plane(2.8, 0.7, unlit(neonTexture(shop.neon, shop.neonColor ?? "#ff3048"), 2.4));
         neon.position.set(cx + (glassWidth / 2 - 1.8) * (north ? 1 : -1), 2.2, face + out * 0.05);
         neon.rotation.y = yaw;
-        scene.add(neon);
+        street.add(neon);
         if (random() > 0.6) {
           const material = neon.material as THREE.MeshBasicMaterial;
           const phase = random() * 10;
@@ -413,7 +456,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
         const awning = placeProp(props, "detail_awning_wide", Math.min(width - 2, 7), cx, 2.95, facadeZ + out * 0.5, north ? Math.PI : 0);
         if (awning) {
           awning.scale.set(Math.min(width - 2, 7), 3.2, 3.2);
-          scene.add(awning);
+          street.add(awning);
         }
       }
     }
@@ -422,7 +465,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
       const tag = plane(2.6, 1.3, new THREE.MeshStandardMaterial({ map: graffitiTexture(seed), transparent: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2 }));
       tag.position.set(lot.minX + 1.4, 5.4 + random() * 2, face + out * 0.02);
       tag.rotation.y = yaw;
-      scene.add(tag);
+      street.add(tag);
     }
   }
 
@@ -456,7 +499,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
     t.anisotropy = 4;
     return t;
   })();
-  const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(S.maxX - S.minX, 0.15, S.maxZ - S.minZ), new THREE.MeshStandardMaterial({ map: woodFloorCanvas, bumpMap: woodFloorCanvas, bumpScale: .012, roughness: .46 }));
+  const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(S.maxX - S.minX, 0.15, S.maxZ - S.minZ), new THREE.MeshStandardMaterial({ map: woodFloorCanvas, bumpMap: woodFloorCanvas, bumpScale: .012, roughness: .56 }));
   floorMesh.position.set((S.minX + S.maxX) / 2, 0.075, (S.minZ + S.maxZ) / 2);
   floorMesh.receiveShadow = true;
   scene.add(floorMesh);
@@ -526,57 +569,64 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
     mesh.position.set(x, y + h / 2, z);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    scene.add(mesh);
+    furnitureGroup.add(mesh);
     if (solid) collision.addCentered(x, z, w + 0.1, d + 0.1);
     return mesh;
   };
   const darkWood = new THREE.MeshStandardMaterial({ color: "#2a1d15", roughness: 0.6 });
   const metalDark = new THREE.MeshStandardMaterial({ color: "#1a1b1e", roughness: 0.4, metalness: 0.6 });
-  // Bed
-  furniture(2.2, 0.35, 2.9, darkWood, -32.7, 0.15, -7.0);
-  furniture(2.1, 0.28, 2.8, new THREE.MeshStandardMaterial({ map: fabric, roughness: 0.95 }), -32.7, 0.5, -7.0, false);
-  furniture(1.6, 0.18, 0.5, new THREE.MeshStandardMaterial({ color: "#d9d2c3", roughness: 0.9 }), -32.7, 0.78, -8.15, false);
-  // A folded quilt, padded headboard and a bedside reading lamp.
-  furniture(2.22, .99, .13, darkWood, -32.7, .15, -8.49, false);
-  const blanket = new THREE.MeshStandardMaterial({ map: fabric, bumpMap: fabric, bumpScale: .02, color: "#88927e", roughness: 1 });
-  furniture(2.16,.105,1.99,blanket,-32.7,.77,-6.64,false);
-  furniture(2.17,.12,.32,blanket,-32.7,.84,-7.42,false).rotation.y = -.04;
-  furniture(.77,.58,.74,darkWood,-34.34,.15,-8.03);
+  // Blender room uses the back wall center as its origin. Keep gameplay
+  // collision separate from the cloth, chair wheels and tabletop clutter.
+  const room = props.get("room")!;
+  room.position.set(-30,0,S.minZ);
+  room.traverse(object => {
+    if (!(object instanceof THREE.Mesh)) return;
+    object.castShadow = object.receiveShadow = true;
+    const mat = object.material as THREE.MeshStandardMaterial;
+    if (["Quilt","Throw","Slate","Linen"].includes(mat.name)) {
+      mat.side = THREE.DoubleSide;
+      if (mat.name === "Quilt") mat.map = fabric;
+      mat.bumpMap = fabric;
+      mat.bumpScale = .013;
+      if (mat.name === "Quilt") mat.color.multiplyScalar(1.88);
+    }
+    if (mat.name === "Oak" || mat.name === "Oiled") {
+      mat.map = woodFloorCanvas;
+      mat.color.multiplyScalar(4.2);
+    }
+  });
+  furnitureGroup.add(room);
+  collision.addCentered(-32.7,-7,2.3,3);
+  collision.addCentered(-34.34,-8.03,.87,.84);
+  collision.addCentered(-29.805,-8.55,2.18,.81);
   const lampShade = new THREE.Mesh(new THREE.CylinderGeometry(.15,.25,.31,28,1,true),
     new THREE.MeshStandardMaterial({color:"#ffc675", emissive:"#ffab51", emissiveIntensity:1.3, side:THREE.DoubleSide}));
   lampShade.position.set(-34.34,1.21,-8.03);
-  scene.add(lampShade);
-  batch.box(.045,.48,.045,metalDark,-34.34,.73,-8.03);
-  batch.box(.31,.035,.31,metalDark,-34.34,.73,-8.03);
-  const readingLight = new THREE.PointLight("#ffac54",4.5,4.7,1.6);
+  furnitureGroup.add(lampShade);
+
+  const readingLight = new THREE.PointLight("#ffac54",3.6,4.7,1.6);
   readingLight.position.copy(lampShade.position);
   scene.add(readingLight);
   // Rug
   const rug = plane(3.4, 2.4, new THREE.MeshStandardMaterial({ map: fabric, color: "#7a2a2a", roughness: 1 }));
   rug.rotation.x = -Math.PI / 2;
   rug.position.set(-30, 0.16, -4);
-  scene.add(rug);
+  furnitureGroup.add(rug);
   // Desk, laptop, phone
-  furniture(2.4, 0.08, 1.0, darkWood, -27.2, 0.85, -8.35, false);
-  for (const lx of [-28.3, -26.1]) furniture(0.08, 0.85, 0.9, metalDark, lx, 0.15, -8.35, false);
   collision.addCentered(-27.2, -8.35, 2.5, 1.1);
-  const laptop = furniture(0.55, 0.03, 0.38, metalDark, -27.7, 1.0, -8.4, false);
-  const laptopScreen = plane(0.55, 0.36, unlit(screenTexture(["PRICES  ▲▼", "WEED   $58", "COKE  $171", "MOLLY $133"], "#29ff8a"), 1.3, false));
-  laptopScreen.position.set(-27.7, 1.22, -8.6);
+  furniture(.565,.032,.39,metalDark,-27.7,.93,-8.4,false);
+  furniture(.587,.394,.023,metalDark,-27.7,.95,-8.625,false).rotation.x = -.25;
+  const laptopScreen = plane(0.55, 0.36, unlit(screenTexture(["THE HUB", "MARKET FEED", "▁▃▂▆▄▇▃▅", "● ONLINE"], "#29ff8a"), 1.3, false));
+  laptopScreen.position.set(-27.7, 1.147, -8.605);
   laptopScreen.rotation.x = -0.25;
-  scene.add(laptopScreen);
-  void laptop;
+  furnitureGroup.add(laptopScreen);
   const phone = furniture(0.16, 0.02, 0.3, new THREE.MeshStandardMaterial({ color: "#0c0c0e", roughness: 0.3 }), -26.6, 0.94, -8.2, false);
   const phoneScreen = plane(0.13, 0.26, unlit(screenTexture(["1 NEW", "WORD"], "#ffd23a"), 2.2, false));
   phoneScreen.rotation.x = -Math.PI / 2;
   phoneScreen.position.set(-26.6, 0.962, -8.2);
-  scene.add(phoneScreen);
+  furnitureGroup.add(phoneScreen);
   void phone;
-  // Chair
-  furniture(0.55, 0.06, 0.55, metalDark, -27.2, 0.5, -7.55, false);
-  furniture(0.55, 0.6, 0.06, metalDark, -27.2, 0.56, -7.27, false);
-  for (const x of [-27.42,-26.98]) for (const z of [-7.76,-7.34]) batch.box(.04,.36,.04,metalDark,x,.15,z);
-  for (let i=0; i<4; i++) batch.box(1.64,.026,.66,metalDark,-25.9,.22+i*.25,-5);
+  for (let i=0; i<4; i++) fittings.box(1.64,.026,.66,metalDark,-25.9,.22+i*.25,-5);
   // Dresser + boxes
   furniture(1.6, 1.1, 0.6, darkWood, -25.9, 0.15, -5.0);
   furniture(0.6, 0.35, 0.4, new THREE.MeshStandardMaterial({ color: "#c84a2a" }), -25.9, 1.25, -5.0, false);
@@ -584,12 +634,15 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   furniture(0.9, 0.4, 0.6, new THREE.MeshStandardMaterial({ color: "#5a4a34", roughness: 0.9 }), -34.0, 0.75, -2.0, false);
   // Posters
   const plan = plane(1.1, 1.4, new THREE.MeshStandardMaterial({ map: paperTexture(["THE PLAN", "1. LEARN", "2. WATCH", "3. MOVE", "4. BUILD", "5. ELEVATE"], { size: 58 }), roughness: 0.9 }));
-  plan.position.set(-29.6, 2.1, S.minZ + 0.02);
-  scene.add(plan);
+  plan.position.set(-29.609, 2.105, S.minZ + 0.028);
+  furnitureGroup.add(plan);
   const motto = plane(1.2, 1.5, new THREE.MeshStandardMaterial({ map: paperTexture(["DISCIPLINE", "FOCUS", "EXECUTE", "FREEDOM"], { background: "#141414", color: "#d6a742", size: 70 }), roughness: 0.9 }));
   motto.position.set(S.minX + 0.02, 2.1, -5.2);
   motto.rotation.y = Math.PI / 2;
-  scene.add(motto);
+  furnitureGroup.add(motto);
+  const print = plane(1.1,1.4,new THREE.MeshStandardMaterial({map:paperTexture(["THE TRAP", "", "DON’T JUST", "DREAM IT.", "BUILD IT."],{size:69,background:"#121518",color:"#d7a44c"}),roughness:.88}));
+  print.position.set(-27.176,2.105,S.minZ+.028);
+  furnitureGroup.add(print);
   // Window with the city view
   const cityView = new THREE.TextureLoader().load("/demo/assets/cityview.jpg");
   cityView.colorSpace = THREE.SRGBColorSpace;
@@ -597,30 +650,40 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   viewMaterial.color.setRGB(0.54, 0.64, 0.88); // grade the daytime photo toward night
   const view = plane(2.4, 1.6, viewMaterial);
   view.position.set(-32.3, 2.2, S.minZ + 0.02);
-  scene.add(view);
-  const frameMaterial = new THREE.MeshStandardMaterial({ color: "#151515", roughness: 0.5 });
+  furnitureGroup.add(view);
+  const frameMaterial = new THREE.MeshStandardMaterial({ color: "#151515", roughness: .82 });
   for (const [w, h, x, y] of [[2.6, 0.1, -32.3, 1.35], [2.6, 0.1, -32.3, 3.0], [0.1, 1.7, -33.55, 1.35], [0.1, 1.7, -31.05, 1.35], [0.06, 1.7, -32.3, 1.35]] as number[][]) {
     const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.08), frameMaterial);
     bar.position.set(x, y + h / 2, S.minZ + 0.06);
-    scene.add(bar);
+    furnitureGroup.add(bar);
   }
-  for (let i=0; i<8; i++) batch.box(2.47,.038,.11,frameMaterial,-32.3,2.95-i*.074,S.minZ+.135);
-  for (const x of [-33.24,-31.36]) batch.box(.014,.68,.014,metalDark,x,2.34,S.minZ+.195);
-  batch.box(2.74,.08,.28,darkWood,-32.3,1.32,S.minZ+.14);
-  const windowLight = new THREE.PointLight("#b6d9ff", 6.8, 6, 1.65);
+  for (let i=0; i<8; i++) fittings.box(2.47,.038,.11,frameMaterial,-32.3,2.95-i*.074,S.minZ+.135);
+  for (const x of [-33.24,-31.36]) fittings.box(.014,.68,.014,metalDark,x,2.34,S.minZ+.195);
+  fittings.box(2.74,.08,.28,darkWood,-32.3,1.32,S.minZ+.14);
+  const windowLight = new THREE.PointLight("#cee5ff", 10, 7, 1.65);
   windowLight.position.set(-32.3,2.17,-8.55);
   scene.add(windowLight);
+  // Thin baseboards and the warm interior edge of the sill.
+  fittings.box(9.97,.143,.046,darkWood,-30,.151,S.minZ+.025);
+  for (const x of [S.minX+.024,S.maxX-.024]) fittings.box(.048,.143,8.65,darkWood,x,.151,-4.67);
+  fittings.box(2.52,.043,.11,frameMaterial,-32.3,1.96,S.minZ+.055);
   // Interior lights: warm lamp + cool screen spill
-  const lampLight = new THREE.PointLight("#ffb46a", 9, 9, 1.6);
+  const lampLight = new THREE.PointLight("#ffbf79", 10, 9, 1.6);
   lampLight.position.set(-30.5, 3.1, -4.5);
   lampLight.castShadow = true;
   lampLight.shadow.normalBias = .025;
+  lampLight.shadow.camera.far = 9;
+  lampLight.shadow.camera.updateProjectionMatrix();
   lampLight.shadow.mapSize.set(512, 512);
   scene.add(lampLight);
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.2, 1.4), toneMapped: false }));
+  fittings.box(.035,.407,.035,metalDark,-30.5,3.1,-4.5);
+  const pendant = new THREE.Mesh(new THREE.CylinderGeometry(.082,.31,.2,32,1,true),new THREE.MeshStandardMaterial({color:"#32291f",metalness:.6,side:THREE.DoubleSide}));
+  pendant.position.set(-30.5,3.185,-4.5);
+  furnitureGroup.add(pendant);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(.062, 16, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.2, 1.4), toneMapped: false }));
   bulb.position.copy(lampLight.position);
-  scene.add(bulb);
-  const screenLight = new THREE.PointLight("#3fffaa", 2.2, 3.5, 2);
+  furnitureGroup.add(bulb);
+  const screenLight = new THREE.PointLight("#8bdfce", 1.45, 3.5, 2);
   screenLight.position.set(-27.4, 1.5, -8.0);
   scene.add(screenLight);
 
@@ -628,11 +691,11 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   const poolTexture = lightPoolTexture();
   // Ground furniture even when dynamic shadow maps are disabled.
   const ambientShadow = new THREE.MeshBasicMaterial({map:poolTexture, transparent:true, color:0x000000, opacity:.91, depthWrite:false});
-  for (const [x,z,w,d] of [[-32.7,-7,3.9,4.7],[-27.2,-8.12,4,2],[-27.2,-7.55,1.4,1.4],[-25.9,-5,2.9,1.6],[-34,-2,1.9,1.5]]) {
+  for (const [x,z,w,d] of [[-32.7,-7,3.9,4.7],[-27.2,-8.12,4,2],[-27.2,-7.55,1.4,1.4],[-29.8,-8.53,3.3,1.66],[-25.9,-5,2.9,1.6],[-34,-2,1.9,1.5]]) {
     const contact = plane(w,d,ambientShadow);
     contact.position.set(x,.166,z);
     contact.rotation.x = -Math.PI/2;
-    scene.add(contact);
+    furnitureGroup.add(contact);
   }
   const conesTexture = coneTexture();
   const poleMaterial = new THREE.MeshStandardMaterial({ color: "#16181b", roughness: 0.5, metalness: 0.7 });
@@ -650,14 +713,14 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
       batch.box(0.55, 0.16, 0.8, poleMaterial, lx, 6.05, z + dir * 1.45);
       const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.04, 0.6), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 2.9, 1.6), toneMapped: false }));
       head.position.set(lx, 6.02, z + dir * 1.45);
-      scene.add(head);
+      street.add(head);
       const pool = plane(7.5, 7.5, new THREE.MeshBasicMaterial({ map: poolTexture, color: "#ffb15a", transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
       pool.rotation.x = -Math.PI / 2;
       pool.position.set(lx, 0.17, z + dir * 1.45);
-      scene.add(pool);
+      street.add(pool);
       const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 2.4, 5.8, 20, 1, true), new THREE.MeshBasicMaterial({ map: conesTexture, color: "#ffb766", transparent: true, opacity: 0.055, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
       cone.position.set(lx, 3.05, z + dir * 1.45);
-      scene.add(cone);
+      street.add(cone);
       if (Math.abs(lx) < 45) {
         collision.addCentered(lx, z, 0.35, 0.35);
         lampPositions.push(new THREE.Vector3(lx, 5.6, z + dir * 1.45));
@@ -679,7 +742,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
    */
   const addProp = (name: string, scale: number, x: number, z: number, yaw = 0, solid?: [number, number] | "fit" | "tall") => {
     const prop = placeProp(props, name, scale, x, collision.groundHeight(x, z), z, yaw);
-    if (prop) scene.add(prop);
+    if (prop) street.add(prop);
     if (Array.isArray(solid)) collision.addCentered(x, z, solid[0], solid[1]);
     else if (solid && prop) {
       prop.updateMatrixWorld(true);
@@ -706,7 +769,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
     crate.position.set(cx, cy, cz);
     crate.rotation.y = r;
     crate.castShadow = crate.receiveShadow = true;
-    scene.add(crate);
+    street.add(crate);
   }
   // Parked box trucks
   addProp("truck_grey", 3.3, -8, 12.6, Math.PI / 2, "tall");
@@ -718,10 +781,10 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
     const sign = plane(3.4, 1, unlit(signBoardTexture("ROAD CLOSED", "#d07a12", "#141414"), 1.2, false));
     sign.position.set(x, 1.6, 9);
     sign.rotation.y = x < 0 ? Math.PI / 2 : -Math.PI / 2;
-    scene.add(sign);
+    street.add(sign);
     const blinker = new THREE.Mesh(new THREE.SphereGeometry(0.12), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 1.4, 0.2), toneMapped: false }));
     blinker.position.set(x, 1.2, 4.5);
-    scene.add(blinker);
+    street.add(blinker);
     animated.push((_d, t) => { blinker.visible = Math.sin(t * 5) > 0; });
   }
   // Overhead cables between facades
@@ -729,7 +792,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
     const cable = placeProp(props, "detail_cables_type_a", 1, x, 7.2 + random(), 9, Math.PI / 2);
     if (cable) {
       cable.scale.set(18.5, 6, 6);
-      scene.add(cable);
+      street.add(cable);
     }
   }
   // Scaffolding on a south building
@@ -742,17 +805,17 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
     roughness: 0.8,
   }));
   board.position.set(-7.2, 1.7, L.northFacade + 0.05);
-  scene.add(board);
+  street.add(board);
 
   // The Hub: big neon over the market storefront
   const hubNeon = plane(7, 1.75, unlit(neonTexture("THE HUB", "#ff2a3a", 1024, 256, "900 170px 'Arial Black', Impact, sans-serif"), 1.7));
   hubNeon.position.set(31.5, 5.6, L.southFacade - 0.1);
   hubNeon.rotation.y = Math.PI;
-  scene.add(hubNeon);
+  street.add(hubNeon);
   const hubSub = plane(4.2, 0.6, unlit(neonTexture("BUY · SELL · MOVE", "#ffd23a", 1024, 160, "900 92px 'Arial Black', Impact, sans-serif"), 2.2));
   hubSub.position.set(31.5, 4.6, L.southFacade - 0.1);
   hubSub.rotation.y = Math.PI;
-  scene.add(hubSub);
+  street.add(hubSub);
   const hubLight = new THREE.PointLight("#ff3a3a", 18, 14, 1.6);
   hubLight.position.set(31.5, 4.2, 15.6);
   scene.add(hubLight);
@@ -779,74 +842,52 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
     skyline.setMatrixAt(skylineIndex++, dummy.matrix);
   }
   skyline.count = skylineIndex;
-  scene.add(skyline);
+  street.add(skyline);
 
   // ---------- Traffic ----------
-  const cars: Array<{ group: THREE.Group; speed: number; lane: number; direction: number; base: number; box: Box2 }> = [];
-  const carColors = ["#7a0f16", "#1d2a44", "#cfcfcf", "#0f0f12", "#5a4a20", "#2c4a2e"];
-  const tailMaterial = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.15, 0.15), toneMapped: false });
-  const headMaterial = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3.8, 3.2), toneMapped: false });
-  const glassMaterial = new THREE.MeshStandardMaterial({ color: "#0a0d14", roughness: 0.1, metalness: 0.6 });
-  const wheelMaterial = new THREE.MeshStandardMaterial({ color: "#0b0b0b", roughness: 0.9 });
+  const cars: Array<{ group: THREE.Group; rims: THREE.Mesh[]; speed: number; lane: number; direction: number; base: number; box: Box2 }> = [];
+  const carColors = ["#861c24", "#24314a", "#bdbcb4", "#16181f"];
   const beamTexture = coneTexture();
+  const rimMetal = new THREE.MeshStandardMaterial({color:"#9ea2a7",metalness:.76,roughness:.29,envMapIntensity:1.9});
+  const spokes = mergeGeometries(Array.from({length:5},(_,i) =>
+    new THREE.BoxGeometry(.408,.022,.012).rotateZ(i * Math.PI/5)));
   for (let index = 0; index < 4; index++) {
     const group = new THREE.Group();
-    const paint = new THREE.MeshStandardMaterial({ color: carColors[index % carColors.length], roughness: 0.25, metalness: 0.6, envMapIntensity: 1.4 });
-    const body = new THREE.Mesh(new RoundedBoxGeometry(4.4, .74, 1.85, 3, .2), paint);
-    body.position.y = 0.6;
-    const canopy = new RoundedBoxGeometry(2.88,.65,1.71,3,.1);
-    const coords = canopy.attributes.position;
-    for (let i=0; i<coords.count; i++) {
-      const t = coords.getY(i) / .65 + .5;
-      coords.setX(i,coords.getX(i)*(1-.36*t)-.10*t);
-      coords.setZ(i,coords.getZ(i)*(1-.125*t));
+    const shell = props.get("fastback")!.clone(true);
+    shell.traverse(child => {
+      if (!(child instanceof THREE.Mesh)) return;
+      const mat = child.material.clone() as THREE.MeshStandardMaterial;
+      child.material = mat;
+      if (mat.name === "Enamel") mat.color.set(carColors[index]);
+      if (mat.name === "LED") mat.emissive.setRGB(4,3.7,3.3);
+      if (mat.name === "Brake") mat.emissive.setRGB(3,.035,.01);
+      mat.envMapIntensity = mat.name === "Tint" ? 2.4 : 1.65;
+    });
+    group.add(shell);
+    const rims: THREE.Mesh[] = [];
+    for (const x of [-1.396,1.389]) for (const side of [-1,1]) {
+      const rim = new THREE.Mesh(spokes,rimMetal);
+      rim.position.set(x,.353,side*1.006);
+      group.add(rim);
+      rims.push(rim);
     }
-    canopy.computeVertexNormals();
-    const cabin = new THREE.Mesh(canopy, glassMaterial);
-    cabin.position.set(-0.25, 1.22, 0);
-    const roof = new THREE.Mesh(new RoundedBoxGeometry(1.88,.095,1.5,3,.045), paint);
-    roof.position.set(-0.3, 1.52, 0);
-    group.add(body, cabin, roof);
-    for (const side of [-1,1]) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(.087,.57,.055),paint);
-      pillar.position.set(-.29,1.215,.806*side);
-      pillar.rotation.x = -.17*side;
-      const mirror = new THREE.Mesh(new RoundedBoxGeometry(.24,.126,.21,2,.046),paint);
-      mirror.position.set(.73,1.045,.945*side);
-      group.add(pillar,mirror);
-    }
-    const grille = new THREE.Mesh(new RoundedBoxGeometry(.055,.245,1.21,2,.024),wheelMaterial);
-    grille.position.set(2.19,.492,0);
-    group.add(grille);
-    for (const [wx, wz] of [[1.4, 0.85], [-1.4, 0.85], [1.4, -0.85], [-1.4, -0.85]]) {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.28, 24), wheelMaterial);
-      wheel.rotation.x = Math.PI / 2;
-      wheel.position.set(wx, 0.36, wz);
-      const rim = new THREE.Mesh(new THREE.CylinderGeometry(.234,.234,.295,24),trimMaterial);
-      rim.rotation.copy(wheel.rotation);
-      rim.position.copy(wheel.position);
-      group.add(wheel,rim);
-    }
-    for (const side of [-0.65, 0.65]) {
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.38), headMaterial);
-      head.position.set(2.21, 0.72, side);
-      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.4), tailMaterial);
-      tail.position.set(-2.21, 0.72, side);
-      group.add(head, tail);
-    }
+    const contact = plane(6.8,3.3,ambientShadow);
+    contact.position.y = .013;
+    contact.rotation.x = -Math.PI/2;
+    group.add(contact);
     const beam = new THREE.Mesh(new THREE.PlaneGeometry(9, 3.4), new THREE.MeshBasicMaterial({ map: beamTexture, color: "#fff1d0", transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     beam.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
     beam.position.set(6.6, -0.58 + 0.6, 0);
     group.add(beam);
-    group.traverse((child) => { if ((child as THREE.Mesh).isMesh && child !== beam) child.castShadow = true; });
+    group.traverse((child) => { if ((child as THREE.Mesh).isMesh && child !== beam && child !== contact) child.castShadow = true; });
     const direction = index % 2 === 0 ? 1 : -1;
     const lane = direction === 1 ? 11.4 : 6.6;
     group.position.set(-90 + index * 47, 0, lane);
     group.rotation.y = direction === 1 ? 0 : Math.PI;
-    scene.add(group);
+    street.add(group);
     // Solid footprint that follows the car, so the player can't walk through it.
     const box = collision.add(0, 0, lane - 1.0, lane + 1.0, `car-${index}`);
-    cars.push({ group, speed: 9 + random() * 4, lane, direction, base: 9 + random() * 4, box });
+    cars.push({ group, rims, speed: 9 + random() * 4, lane, direction, base: 9 + random() * 4, box });
   }
   animated.push((delta, _t, player) => {
     for (const car of cars) {
@@ -855,6 +896,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
       const inLane = Math.abs(player.z - car.lane) < 2.2;
       const target = inLane && ahead > 0 && ahead < 11 ? 0 : car.base;
       car.speed += (target - car.speed) * Math.min(1, delta * (target === 0 ? 3 : 0.8));
+      for (const rim of car.rims) rim.rotation.z -= car.speed * delta / .353;
       car.group.position.x += car.speed * car.direction * delta;
       if (car.group.position.x > 100) car.group.position.x = -100;
       if (car.group.position.x < -100) car.group.position.x = 100;
@@ -864,15 +906,15 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   });
 
   // ---------- Interaction markers ----------
-  const markerMaterial = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.8, 0.4), transparent: true, opacity: 0.9, toneMapped: false });
+  const markerMaterial = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.55, 1.04, 0.18), transparent: true, opacity: 0.9, toneMapped: false });
   const makeMarker = (id: string, position: THREE.Vector3) => {
     const group = new THREE.Group();
-    const diamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.16), markerMaterial);
+    const diamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.1), markerMaterial);
     group.add(diamond);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(2, 1.5, 0.3), transparent: true, opacity: 0.6, side: THREE.DoubleSide, toneMapped: false }));
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = -position.y + collision.groundHeight(position.x, position.z) + 0.03;
-    group.add(ring);
+    if (id !== "phone") group.add(ring);
     group.position.copy(position);
     scene.add(group);
     markers.set(id, group);
@@ -912,12 +954,18 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   makeMarker("hub", new THREE.Vector3(31.5, 2.6, 17.2));
 
   // Static geometry batches
-  batch.flush(scene, { castShadow: true, receiveShadow: true });
+  batch.flush(street, { castShadow: true, receiveShadow: true });
+  fittings.flush(furnitureGroup, { castShadow: true, receiveShadow: true });
 
   return {
     collision,
     anchors,
     update(delta, elapsed, playerPosition) {
+      // Avoid a reflection pass and drawing the entire block behind the closed door.
+      // Leave the lights in the scene to keep the shader variants stable.
+      street.visible = doorTarget !== 0 || playerPosition.z >= -.15;
+      furnitureGroup.visible = playerPosition.distanceToSquared(anchors.door) < 19 * 19;
+      lampLight.shadow.autoUpdate = furnitureGroup.visible;
       for (const tick of animated) tick(delta, elapsed, playerPosition);
     },
     openDoor() {

@@ -13,10 +13,10 @@ export class Player {
   readonly position = new THREE.Vector3();
   yaw = 0;
   cameraYaw = 0;
-  cameraPitch = 0.135;
+  cameraPitch = 0.103;
   frozen = false;
   private velocity = new THREE.Vector2();
-  private cameraDistance = 3.85;
+  private cameraDistance = 3.57;
   private focus: THREE.Vector3 | null = null;
   private stepTimer = 0;
 
@@ -81,8 +81,9 @@ export class Player {
     this.character.root.position.copy(this.position);
     this.character.root.rotation.y = this.yaw;
     if (planarSpeed > 0.35) {
-      this.character.play("Walk");
-      this.character.setTimeScale(planarSpeed > 3.4 ? 1.75 : planarSpeed / WALK_SPEED * 1.05);
+      const running = planarSpeed > 2.05;
+      this.character.play(running ? "Run" : "Walk");
+      this.character.setTimeScale(running ? planarSpeed / 2.88 : planarSpeed / 1.33);
       this.stepTimer -= delta * planarSpeed;
       if (this.stepTimer <= 0) {
         this.stepTimer = 1.25;
@@ -97,8 +98,8 @@ export class Player {
 
   private desiredCamera(): { position: THREE.Vector3; target: THREE.Vector3 } {
     const indoors = this.indoors;
-    const distance = this.focus ? 3.1 : (indoors ? 2.7 : this.cameraDistance) + (this.camera.aspect < .85 ? .55 : 0);
-    const pivot = this.position.clone().add(new THREE.Vector3(0, 1.37, 0));
+    const distance = this.focus ? 3.1 : (indoors ? 2.53 : this.cameraDistance) + (this.camera.aspect < .85 ? .55 : 0);
+    const pivot = this.position.clone().add(new THREE.Vector3(0, 1.32, 0));
     let yaw = this.cameraYaw;
     if (this.focus) {
       // Over-the-shoulder framing on whatever we are focusing on.
@@ -124,7 +125,7 @@ export class Player {
   private updateCamera(delta: number): void {
     const { position, target } = this.desiredCamera();
     // Keep the camera out of buildings and walls: pull it in front of the first tall obstacle.
-    const pivot = this.position.clone().add(new THREE.Vector3(0, 1.37, 0));
+    const pivot = this.position.clone().add(new THREE.Vector3(0, 1.32, 0));
     const t = this.collision.clip(pivot, position);
     if (t < 1) {
       const direction = position.clone().sub(pivot);
