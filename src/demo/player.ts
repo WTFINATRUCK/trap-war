@@ -13,10 +13,10 @@ export class Player {
   readonly position = new THREE.Vector3();
   yaw = 0;
   cameraYaw = 0;
-  cameraPitch = 0.28;
+  cameraPitch = 0.135;
   frozen = false;
   private velocity = new THREE.Vector2();
-  private cameraDistance = 4.6;
+  private cameraDistance = 3.85;
   private focus: THREE.Vector3 | null = null;
   private stepTimer = 0;
 
@@ -97,8 +97,8 @@ export class Player {
 
   private desiredCamera(): { position: THREE.Vector3; target: THREE.Vector3 } {
     const indoors = this.indoors;
-    const distance = indoors ? 3.4 : this.focus ? 3.3 : this.cameraDistance;
-    const pivot = this.position.clone().add(new THREE.Vector3(0, 1.55, 0));
+    const distance = this.focus ? 3.1 : (indoors ? 2.7 : this.cameraDistance) + (this.camera.aspect < .85 ? .55 : 0);
+    const pivot = this.position.clone().add(new THREE.Vector3(0, 1.37, 0));
     let yaw = this.cameraYaw;
     if (this.focus) {
       // Over-the-shoulder framing on whatever we are focusing on.
@@ -108,7 +108,7 @@ export class Player {
     }
     const pitch = indoors ? Math.min(this.cameraPitch, 0.4) : this.cameraPitch;
     const offset = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(distance);
-    const shoulder = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).multiplyScalar(this.focus ? 0.55 : 0.35);
+    const shoulder = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).multiplyScalar(this.focus ? 0.48 : Math.min(.39, this.camera.aspect * .36));
     const position = pivot.clone().add(offset).add(shoulder);
     if (indoors) position.y = Math.min(position.y, LAYOUT.safehouse.height - 0.25);
     const target = this.focus ? pivot.clone().lerp(this.focus.clone().setY(this.focus.y + 1.3), 0.5) : pivot.clone().add(shoulder);
@@ -124,7 +124,7 @@ export class Player {
   private updateCamera(delta: number): void {
     const { position, target } = this.desiredCamera();
     // Keep the camera out of buildings and walls: pull it in front of the first tall obstacle.
-    const pivot = this.position.clone().add(new THREE.Vector3(0, 1.55, 0));
+    const pivot = this.position.clone().add(new THREE.Vector3(0, 1.37, 0));
     const t = this.collision.clip(pivot, position);
     if (t < 1) {
       const direction = position.clone().sub(pivot);

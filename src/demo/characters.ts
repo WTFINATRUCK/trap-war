@@ -1,3 +1,5 @@
+import { dressPlayer } from "./wardrobe";
+import { lightPoolTexture } from "./textures";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
@@ -12,6 +14,7 @@ export async function loadGltf(url: string): Promise<GLTF> {
 }
 
 /** A skinned character instance with simple cross-faded animation states. */
+let contact: THREE.MeshBasicMaterial | undefined;
 export class Character {
   readonly root = new THREE.Group();
   private readonly mixer: THREE.AnimationMixer;
@@ -19,7 +22,7 @@ export class Character {
   private current?: THREE.AnimationAction;
   private currentName = "";
 
-  constructor(source: GLTF, tint?: Partial<Record<string, string>>, height = 1.8) {
+  constructor(source: GLTF, tint?: Partial<Record<string, string>>, height = 1.8, player = false) {
     const model = cloneSkinned(source.scene);
     model.traverse((child) => {
       const mesh = child as THREE.SkinnedMesh;
@@ -37,10 +40,19 @@ export class Character {
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(adopt) : adopt(mesh.material);
     });
     // Normalize to a real-world height (the source rigs animate their own root scale, so scale the wrapper).
+    const head = model.getObjectByName("Head");
+    if (head) head.scale.multiplyScalar(.51);
+    model.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(model, true);
     const measured = bounds.max.y - bounds.min.y;
     if (measured > 0.1) model.scale.setScalar(height / measured);
+    if (player) dressPlayer(model);
     this.root.add(model);
+    contact ??= new THREE.MeshBasicMaterial({map: lightPoolTexture(), color: 0x000000, transparent: true, opacity: .88, depthWrite: false});
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.38, .94), contact);
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = .024;
+    this.root.add(shadow);
     this.mixer = new THREE.AnimationMixer(model);
     for (const clip of source.animations) this.actions.set(clip.name, this.mixer.clipAction(clip));
   }
@@ -78,7 +90,13 @@ export async function loadCharacters(onProgress: (done: number, total: number) =
   const loaded = new Map<CharacterKind, GLTF>();
   let done = 0;
   await Promise.all(kinds.map(async (kind) => {
-    loaded.set(kind, await loadGltf(`/demo/assets/models/${kind}.glb`));
+    const asset = await loadGltf(`/demo/assets/models/${kind}.glb`);
+    // Scale tracks override the bind pose. Adjust once per asset, never per NPC.
+    for (const clip of asset.animations) {
+      const track = clip.tracks.find(t => t.name === "Head.scale");
+      if (track) track.values = track.values.map(value => value * .51);
+    }
+    loaded.set(kind, asset);
     onProgress(++done, kinds.length);
   }));
   return { get: (kind) => loaded.get(kind)! };

@@ -6,6 +6,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { FXAAShader } from "three/addons/shaders/FXAAShader.js";
 import "./demo.css";
+import { Radar } from "./radar";
 import { Audio } from "./audio";
 import { Character, loadCharacters, loadProps, type CharacterKind } from "./characters";
 import { connectRunService, ASSET_LABELS, CORE_ASSETS, type RunService, type RunView } from "./economy/run-service";
@@ -23,7 +24,8 @@ const isTouch = matchMedia("(pointer: coarse)").matches || "ontouchstart" in win
 const params = new URLSearchParams(location.search);
 const storedTier = (() => { try { return localStorage.getItem("trapwars.demo.quality") as Tier | null; } catch { return null; } })();
 let tier: Tier = (params.get("quality") as Tier) ?? storedTier ?? (isTouch ? "medium" : "high");
-const manualTier = !!params.get("quality") || !!storedTier;
+let manualTier = TIERS.includes(tier) && (!!params.get("quality") || !!storedTier);
+if (!TIERS.includes(tier)) tier = isTouch ? "medium" : "high";
 if (isTouch) document.body.classList.add("touch");
 
 // ---------------------------------------------------------------------------------------------
@@ -39,7 +41,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 700);
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.75, 0.55, 0.88);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.38, 0.42, 1.03);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const fxaa = new ShaderPass(FXAAShader);
@@ -47,11 +49,14 @@ composer.addPass(fxaa);
 
 function applyTier(next: Tier, world?: World): void {
   tier = next;
-  const ratio = next === "high" ? Math.min(devicePixelRatio, 1.75) : next === "medium" ? Math.min(devicePixelRatio, 1.5) : 0.75;
+  renderer.shadowMap.enabled = next === "high";
+  bloom.enabled = next !== "low";
+  const budget = next === "high" ? 3600000 : next === "medium" ? 1800000 : 850000;
+  const cap = next === "high" ? 1.75 : next === "medium" ? 1.35 : 0.85;
+  const ratio = Math.min(devicePixelRatio, cap, Math.sqrt(budget / Math.max(1, innerWidth * innerHeight)));
   renderer.setPixelRatio(ratio);
   composer.setPixelRatio(ratio);
   resize();
-  bloom.resolution.set(innerWidth * (next === "low" ? 0.35 : 0.5), innerHeight * (next === "low" ? 0.35 : 0.5));
   world?.setReflections(next === "high");
   world?.setPracticalLights(next !== "low");
   document.querySelector("#btn-quality")!.textContent = `GFX ${next.toUpperCase()}`;
@@ -67,7 +72,7 @@ function resize(): void {
   const ratio = renderer.getPixelRatio();
   fxaa.material.uniforms.resolution.value.set(1 / (width * ratio), 1 / (height * ratio));
 }
-addEventListener("resize", resize);
+addEventListener("resize", () => applyTier(tier));
 
 // ---------------------------------------------------------------------------------------------
 // Boot: studio splash while assets load, then the title card
@@ -80,7 +85,7 @@ const setProgress = (value: number, label: string) => {
   document.querySelector("#boot-status")!.textContent = label;
 };
 document.querySelector("#boot-controls")!.innerHTML = isTouch
-  ? "Left thumb: move · Right thumb: look · Big button: interact · ☎ phone"
+  ? "Drag left to move · Drag right to look · Tap the phone to start"
   : "<kbd>WASD</kbd> move · <kbd>Shift</kbd> run · drag mouse to look · <kbd>E</kbd> interact · <kbd>Tab</kbd> phone · <kbd>G</kbd> graphics";
 const studioDone = new Promise((resolve) => setTimeout(resolve, 2700));
 studioDone.then(() => boot.classList.add("title"));
@@ -127,7 +132,7 @@ async function start(): Promise<void> {
 }
 
 /** Swaps keyboard hints for their on-screen equivalents on touch devices. */
-const controls = (text: string) => (isTouch ? text.replace(/\(Tab\)/g, "(tap ☎)").replace(/\bTab\b/g, "☎") : text);
+const controls = (text: string) => (isTouch ? text.replace(/ \(Tab\)/g, "") : text);
 
 // ---------------------------------------------------------------------------------------------
 // Story
@@ -135,7 +140,7 @@ const controls = (text: string) => (isTouch ? text.replace(/\(Tab\)/g, "(tap ☎
 enum Step { CheckWord, LeaveSafehouse, ReadBlock, MeetRay, Review, MakeMove, EndDay, DayTwo, Free }
 
 const OBJECTIVES: Record<Step, [string, string]> = {
-  [Step.CheckWord]: ["Check Word on the Street", "Your phone is buzzing on the desk. Open it (Tab) and read the Word tab."],
+  [Step.CheckWord]: ["Check Word on the Street", "Open your phone (Tab) and select Word."],
   [Step.LeaveSafehouse]: ["Hit the block", "Head out the front door of the safehouse."],
   [Step.ReadBlock]: ["Read the block", "Inspect the delivery board, the crates across the street, and the corner."],
   [Step.MeetRay]: ["Meet your contact", "Ray is posted by the corner store, past the market."],
@@ -176,17 +181,19 @@ class Game {
   private lastTrade?: { side: "buy" | "sell"; assetId: string; quantity: number; price: number; cashDelta: number };
   private frames = 0;
   private sampleTime = 0;
+  private readonly radar = new Radar();
   private started = false;
   private readonly heroFill: THREE.PointLight;
 
   constructor(private readonly world: World, characters: Awaited<ReturnType<typeof loadCharacters>>, private readonly service: RunService, private run: RunView) {
     const A = world.anchors;
-    const hero = new Character(characters.get("hero"));
+    const hero = new Character(characters.get("hero"), { Shirt: "#272930", Pants: "#20242d", Belt: "#17171a", Skin: "#864b32" }, 1.8, true);
+    hero.play("Idle");
     scene.add(hero.root);
     this.player = new Player(hero, camera, world.collision, () => audio.play("footstep", 0.22));
     this.player.place(A.spawn, A.spawnYaw);
     // Soft cool fill that follows the hero so the dark hoodie still reads against night backgrounds.
-    this.heroFill = new THREE.PointLight("#c4d2ff", 5, 7, 1.4);
+    this.heroFill = new THREE.PointLight("#dae2ff", 3.3, 7, 1.4);
     scene.add(this.heroFill);
 
     this.ray = new Character(characters.get("ray"), undefined, 1.84);
@@ -256,7 +263,6 @@ class Game {
     ui.showHud(true);
     ui.setWordBadge(true);
     this.world.setPhoneHighlight(true);
-    setTimeout(() => ui.toast("Your phone just buzzed. Word on the street.", "gold"), 900);
   }
 
   // ---------------- Steps ----------------
@@ -271,6 +277,17 @@ class Game {
     for (const id of Object.keys(CLUES) as ClueId[]) show(id, step === Step.ReadBlock && !this.inspected.has(id));
     show("ray", step === Step.MeetRay || step === Step.ReadBlock);
     show("hub", step === Step.Review || step === Step.MakeMove);
+    const A = this.world.anchors;
+    this.radar.targets = [];
+    if (step === Step.CheckWord) this.radar.targets.push([A.phone, "Trap Phone"]);
+    if (step === Step.LeaveSafehouse) this.radar.targets.push([A.door, "Exit"]);
+    if (step === Step.ReadBlock) {
+      for (const id of Object.keys(CLUES) as ClueId[]) {
+        if (!this.inspected.has(id)) this.radar.targets.push([A[id], CLUES[id].title]);
+      }
+    }
+    if (step === Step.MeetRay) this.radar.targets.push([A.ray, "Ray"]);
+    if ([Step.Review, Step.MakeMove, Step.Free].includes(step)) this.radar.targets.push([A.hub, "The Hub"]);
     ui.setEndDayEnabled(step === Step.EndDay || step === Step.Free);
   }
 
@@ -386,7 +403,7 @@ class Game {
   }
 
   private openPhone(tab: "home" | "word" = "home"): void {
-    if (ui.phoneOpen) return;
+    if (ui.blocking || this.busy) return;
     audio.play("phone_open", 1);
     ui.openPhone(tab);
   }
@@ -409,7 +426,7 @@ class Game {
       this.world.setPhoneHighlight(false);
       if (this.step === Step.CheckWord) {
         this.setStep(Step.LeaveSafehouse);
-        ui.toast(controls("Got it. Close the phone (Tab) and hit the block."), "green");
+        ui.toast(controls("Close the phone (Tab) and head outside."), "green");
       } else if (this.step === Step.DayTwo) {
         this.setStep(Step.Free);
       }
@@ -431,6 +448,7 @@ class Game {
   }
 
   private cycleQuality(): void {
+    manualTier = true;
     const next = TIERS[(TIERS.indexOf(tier) + 1) % TIERS.length];
     try { localStorage.setItem("trapwars.demo.quality", next); } catch { /* ignore */ }
     applyTier(next, this.world);
@@ -571,6 +589,8 @@ class Game {
 
   render(delta: number): void {
     this.world.update(delta, this.timer.getElapsed(), this.player.position);
+    const exposure = this.player.indoors ? 1.34 : 1.56;
+    renderer.toneMappingExposure = THREE.MathUtils.damp(renderer.toneMappingExposure, exposure, 3, delta);
     composer.render(delta);
   }
 
@@ -605,6 +625,7 @@ class Game {
     this.active = this.started && !ui.blocking && !this.busy ? this.findInteractable() : null;
     ui.setPrompt(this.active?.prompt() ?? null, isTouch ? "TAP" : "E");
 
+    if (this.started && !ui.blocking) this.radar.update(this.player.position, this.player.cameraYaw, this.player.indoors);
     this.render(delta);
     this.autoQuality(delta);
   };

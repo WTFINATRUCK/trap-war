@@ -234,9 +234,14 @@ export function storefrontTexture(seed: number, tint: string) {
     context.fillStyle = "rgba(0,0,0,0.55)";
     context.fillRect(0, y, 512, 6);
     for (let x = 4; x < 508; x += 6 + random() * 10) {
-      context.fillStyle = `hsla(${random() * 360},38%,${26 + random() * 22}%,0.9)`;
-      const h = 14 + random() * 26;
-      context.fillRect(x, y - h, 4 + random() * 8, h);
+      const hue = [9,35,42,155,206,214][Math.floor(random()*6)];
+      const h = 15 + random() * 18, w = 6 + random()*6;
+      context.fillStyle = `hsla(${hue},40%,${15 + random() * 20}%,.95)`;
+      context.fillRect(x, y-h, w, h);
+      context.fillRect(x+w*.3, y-h-4, w*.4, 5);
+      context.fillStyle = "rgba(255,236,202,.37)";
+      context.fillRect(x, y-h*.7, w, h*.3);
+      context.fillRect(x+1, y-h, 1, h*.76);
     }
   }
   for (let index = 0; index < 3; index++) {
@@ -247,6 +252,21 @@ export function storefrontTexture(seed: number, tint: string) {
     context.arc(x + 9, 112, 11, 0, Math.PI * 2);
     context.fill();
   }
+  const glass = context.createLinearGradient(0,0,110,42);
+  glass.addColorStop(0,"rgba(20,30,49,.42)");
+  glass.addColorStop(.52,"rgba(130,171,210,.24)");
+  glass.addColorStop(.54,"rgba(133,167,197,.13)");
+  glass.addColorStop(1,"rgba(16,26,39,.4)");
+  for (let x=0;x<512;x+=128) {
+    context.save();
+    context.translate(x,0);
+    context.fillStyle=glass;
+    context.fillRect(0,0,128,256);
+    context.fillStyle="rgba(242,223,179,.76)";
+    context.fillRect(17,12,90,3);
+    context.restore();
+  }
+  noise(context,512,256,3900,random,.095);
   context.fillStyle = "rgba(0,0,0,0.85)";
   for (let x = 0; x <= 512; x += 128) context.fillRect(x - 3, 0, 6, 256);
   return toTexture(element, true, false);

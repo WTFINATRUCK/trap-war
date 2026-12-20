@@ -1,3 +1,4 @@
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Reflector } from "three/addons/objects/Reflector.js";
@@ -183,7 +184,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
 
   // ---------- Sky, fog, lighting ----------
   scene.background = new THREE.Color("#05060c");
-  scene.fog = new THREE.FogExp2("#1a1726", 0.0085);
+  scene.fog = new THREE.FogExp2("#373449", 0.012);
   const sky = new THREE.Mesh(new THREE.SphereGeometry(420, 32, 16), new THREE.MeshBasicMaterial({ map: skyTexture(), side: THREE.BackSide, fog: false, depthWrite: false }));
   sky.rotation.y = Math.PI * 0.5;
   scene.add(sky);
@@ -196,7 +197,8 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   const moonLight = new THREE.DirectionalLight("#a9bcff", 1.5);
   moonLight.position.set(-30, 60, -40);
   moonLight.target.position.set(0, 0, 9);
-  moonLight.castShadow = highQuality;
+  moonLight.castShadow = true;
+  moonLight.shadow.normalBias = .045;
   moonLight.shadow.mapSize.set(2048, 2048);
   const shadowCamera = moonLight.shadow.camera as THREE.OrthographicCamera;
   shadowCamera.left = -50;
@@ -228,7 +230,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   const asphalt = asphaltTextures(11);
   asphalt.map.repeat.set(roadLength / 10, 1);
   asphalt.roughness.repeat.set(roadLength / 10, 1);
-  const roadMaterial = new THREE.MeshStandardMaterial({ map: asphalt.map, roughnessMap: asphalt.roughness, roughness: 1, metalness: 0, transparent: true, opacity: 0.86, envMapIntensity: 0.45 });
+  const roadMaterial = new THREE.MeshStandardMaterial({ map: asphalt.map, bumpMap: asphalt.map, bumpScale: .025, roughnessMap: asphalt.roughness, roughness: 1, metalness: 0, transparent: true, opacity: 0.86, envMapIntensity: 0.45 });
   const road = plane(roadLength, L.southCurb - L.northCurb, roadMaterial);
   road.rotation.x = -Math.PI / 2;
   road.position.set(0, 0.002, (L.northCurb + L.southCurb) / 2);
@@ -265,7 +267,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
 
   const sidewalk = sidewalkTexture(5);
   sidewalk.repeat.set(roadLength / 4, 1);
-  const sidewalkMaterial = new THREE.MeshStandardMaterial({ map: sidewalk, roughness: 0.82, envMapIntensity: 0.6 });
+  const sidewalkMaterial = new THREE.MeshStandardMaterial({ map: sidewalk, bumpMap: sidewalk, bumpScale: .016, roughness: 0.82, envMapIntensity: 0.6 });
   const curbMaterial = new THREE.MeshStandardMaterial({ color: "#7d7c78", roughness: 0.75 });
   for (const [minZ, maxZ] of [[L.northFacade - 0.5, L.northCurb], [L.southCurb, L.southFacade + 0.5]]) {
     const walk = new THREE.Mesh(new THREE.BoxGeometry(roadLength, L.sidewalkHeight, maxZ - minZ), sidewalkMaterial);
@@ -430,7 +432,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   plaster.colorSpace = THREE.SRGBColorSpace;
   plaster.wrapS = plaster.wrapT = THREE.RepeatWrapping;
   plaster.repeat.set(3, 1.2);
-  const interiorWall = new THREE.MeshStandardMaterial({ map: plaster, color: "#b9a993", roughness: 0.95 });
+  const interiorWall = new THREE.MeshStandardMaterial({ map: plaster, bumpMap: plaster, bumpScale: .012, color: "#b9a993", roughness: 0.95 });
   const exteriorBoard = new THREE.MeshStandardMaterial({ color: "#3a2f28", roughness: 0.9 });
   const woodFloorCanvas = (() => {
     const c = document.createElement("canvas");
@@ -439,6 +441,10 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
     for (let y = 0; y < 512; y += 32) {
       g.fillStyle = `hsl(25, 30%, ${18 + Math.floor(random() * 8)}%)`;
       g.fillRect(0, y, 512, 32);
+      for (let j=0; j<55; j++) {
+        g.fillStyle = j%2 ? "rgba(255,220,155,.045)" : "rgba(10,3,0,.11)";
+        g.fillRect((j*37+y*3)%512,y+(j*13)%32,25+(j*31)%140,.65);
+      }
       g.fillStyle = "rgba(0,0,0,0.5)";
       g.fillRect(0, y, 512, 2);
       g.fillRect(Math.floor(random() * 512), y, 2, 32);
@@ -447,9 +453,10 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(3, 3);
+    t.anisotropy = 4;
     return t;
   })();
-  const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(S.maxX - S.minX, 0.15, S.maxZ - S.minZ), new THREE.MeshStandardMaterial({ map: woodFloorCanvas, roughness: 0.55 }));
+  const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(S.maxX - S.minX, 0.15, S.maxZ - S.minZ), new THREE.MeshStandardMaterial({ map: woodFloorCanvas, bumpMap: woodFloorCanvas, bumpScale: .012, roughness: .46 }));
   floorMesh.position.set((S.minX + S.maxX) / 2, 0.075, (S.minZ + S.maxZ) / 2);
   floorMesh.receiveShadow = true;
   scene.add(floorMesh);
@@ -515,7 +522,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   fabric.colorSpace = THREE.SRGBColorSpace;
   fabric.wrapS = fabric.wrapT = THREE.RepeatWrapping;
   const furniture = (w: number, h: number, d: number, material: THREE.Material, x: number, y: number, z: number, solid = true) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, Math.min(.055,h*.2)), material);
     mesh.position.set(x, y + h / 2, z);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -529,6 +536,21 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   furniture(2.2, 0.35, 2.9, darkWood, -32.7, 0.15, -7.0);
   furniture(2.1, 0.28, 2.8, new THREE.MeshStandardMaterial({ map: fabric, roughness: 0.95 }), -32.7, 0.5, -7.0, false);
   furniture(1.6, 0.18, 0.5, new THREE.MeshStandardMaterial({ color: "#d9d2c3", roughness: 0.9 }), -32.7, 0.78, -8.15, false);
+  // A folded quilt, padded headboard and a bedside reading lamp.
+  furniture(2.22, .99, .13, darkWood, -32.7, .15, -8.49, false);
+  const blanket = new THREE.MeshStandardMaterial({ map: fabric, bumpMap: fabric, bumpScale: .02, color: "#88927e", roughness: 1 });
+  furniture(2.16,.105,1.99,blanket,-32.7,.77,-6.64,false);
+  furniture(2.17,.12,.32,blanket,-32.7,.84,-7.42,false).rotation.y = -.04;
+  furniture(.77,.58,.74,darkWood,-34.34,.15,-8.03);
+  const lampShade = new THREE.Mesh(new THREE.CylinderGeometry(.15,.25,.31,28,1,true),
+    new THREE.MeshStandardMaterial({color:"#ffc675", emissive:"#ffab51", emissiveIntensity:1.3, side:THREE.DoubleSide}));
+  lampShade.position.set(-34.34,1.21,-8.03);
+  scene.add(lampShade);
+  batch.box(.045,.48,.045,metalDark,-34.34,.73,-8.03);
+  batch.box(.31,.035,.31,metalDark,-34.34,.73,-8.03);
+  const readingLight = new THREE.PointLight("#ffac54",4.5,4.7,1.6);
+  readingLight.position.copy(lampShade.position);
+  scene.add(readingLight);
   // Rug
   const rug = plane(3.4, 2.4, new THREE.MeshStandardMaterial({ map: fabric, color: "#7a2a2a", roughness: 1 }));
   rug.rotation.x = -Math.PI / 2;
@@ -553,6 +575,8 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   // Chair
   furniture(0.55, 0.06, 0.55, metalDark, -27.2, 0.5, -7.55, false);
   furniture(0.55, 0.6, 0.06, metalDark, -27.2, 0.56, -7.27, false);
+  for (const x of [-27.42,-26.98]) for (const z of [-7.76,-7.34]) batch.box(.04,.36,.04,metalDark,x,.15,z);
+  for (let i=0; i<4; i++) batch.box(1.64,.026,.66,metalDark,-25.9,.22+i*.25,-5);
   // Dresser + boxes
   furniture(1.6, 1.1, 0.6, darkWood, -25.9, 0.15, -5.0);
   furniture(0.6, 0.35, 0.4, new THREE.MeshStandardMaterial({ color: "#c84a2a" }), -25.9, 1.25, -5.0, false);
@@ -570,7 +594,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   const cityView = new THREE.TextureLoader().load("/demo/assets/cityview.jpg");
   cityView.colorSpace = THREE.SRGBColorSpace;
   const viewMaterial = unlit(cityView, 1, false);
-  viewMaterial.color.setRGB(0.16, 0.18, 0.34); // grade the daytime photo toward night
+  viewMaterial.color.setRGB(0.54, 0.64, 0.88); // grade the daytime photo toward night
   const view = plane(2.4, 1.6, viewMaterial);
   view.position.set(-32.3, 2.2, S.minZ + 0.02);
   scene.add(view);
@@ -580,10 +604,17 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
     bar.position.set(x, y + h / 2, S.minZ + 0.06);
     scene.add(bar);
   }
+  for (let i=0; i<8; i++) batch.box(2.47,.038,.11,frameMaterial,-32.3,2.95-i*.074,S.minZ+.135);
+  for (const x of [-33.24,-31.36]) batch.box(.014,.68,.014,metalDark,x,2.34,S.minZ+.195);
+  batch.box(2.74,.08,.28,darkWood,-32.3,1.32,S.minZ+.14);
+  const windowLight = new THREE.PointLight("#b6d9ff", 6.8, 6, 1.65);
+  windowLight.position.set(-32.3,2.17,-8.55);
+  scene.add(windowLight);
   // Interior lights: warm lamp + cool screen spill
   const lampLight = new THREE.PointLight("#ffb46a", 9, 9, 1.6);
   lampLight.position.set(-30.5, 3.1, -4.5);
-  lampLight.castShadow = highQuality;
+  lampLight.castShadow = true;
+  lampLight.shadow.normalBias = .025;
   lampLight.shadow.mapSize.set(512, 512);
   scene.add(lampLight);
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.2, 1.4), toneMapped: false }));
@@ -595,6 +626,14 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
 
   // ---------- Street lamps ----------
   const poolTexture = lightPoolTexture();
+  // Ground furniture even when dynamic shadow maps are disabled.
+  const ambientShadow = new THREE.MeshBasicMaterial({map:poolTexture, transparent:true, color:0x000000, opacity:.91, depthWrite:false});
+  for (const [x,z,w,d] of [[-32.7,-7,3.9,4.7],[-27.2,-8.12,4,2],[-27.2,-7.55,1.4,1.4],[-25.9,-5,2.9,1.6],[-34,-2,1.9,1.5]]) {
+    const contact = plane(w,d,ambientShadow);
+    contact.position.set(x,.166,z);
+    contact.rotation.x = -Math.PI/2;
+    scene.add(contact);
+  }
   const conesTexture = coneTexture();
   const poleMaterial = new THREE.MeshStandardMaterial({ color: "#16181b", roughness: 0.5, metalness: 0.7 });
   const practicalLights: THREE.PointLight[] = [];
@@ -753,18 +792,40 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   for (let index = 0; index < 4; index++) {
     const group = new THREE.Group();
     const paint = new THREE.MeshStandardMaterial({ color: carColors[index % carColors.length], roughness: 0.25, metalness: 0.6, envMapIntensity: 1.4 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.7, 1.85), paint);
+    const body = new THREE.Mesh(new RoundedBoxGeometry(4.4, .74, 1.85, 3, .2), paint);
     body.position.y = 0.6;
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.55, 1.65), glassMaterial);
+    const canopy = new RoundedBoxGeometry(2.88,.65,1.71,3,.1);
+    const coords = canopy.attributes.position;
+    for (let i=0; i<coords.count; i++) {
+      const t = coords.getY(i) / .65 + .5;
+      coords.setX(i,coords.getX(i)*(1-.36*t)-.10*t);
+      coords.setZ(i,coords.getZ(i)*(1-.125*t));
+    }
+    canopy.computeVertexNormals();
+    const cabin = new THREE.Mesh(canopy, glassMaterial);
     cabin.position.set(-0.25, 1.22, 0);
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.08, 1.6), paint);
+    const roof = new THREE.Mesh(new RoundedBoxGeometry(1.88,.095,1.5,3,.045), paint);
     roof.position.set(-0.3, 1.52, 0);
     group.add(body, cabin, roof);
+    for (const side of [-1,1]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(.087,.57,.055),paint);
+      pillar.position.set(-.29,1.215,.806*side);
+      pillar.rotation.x = -.17*side;
+      const mirror = new THREE.Mesh(new RoundedBoxGeometry(.24,.126,.21,2,.046),paint);
+      mirror.position.set(.73,1.045,.945*side);
+      group.add(pillar,mirror);
+    }
+    const grille = new THREE.Mesh(new RoundedBoxGeometry(.055,.245,1.21,2,.024),wheelMaterial);
+    grille.position.set(2.19,.492,0);
+    group.add(grille);
     for (const [wx, wz] of [[1.4, 0.85], [-1.4, 0.85], [1.4, -0.85], [-1.4, -0.85]]) {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.28, 14), wheelMaterial);
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.28, 24), wheelMaterial);
       wheel.rotation.x = Math.PI / 2;
       wheel.position.set(wx, 0.36, wz);
-      group.add(wheel);
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(.234,.234,.295,24),trimMaterial);
+      rim.rotation.copy(wheel.rotation);
+      rim.position.copy(wheel.position);
+      group.add(wheel,rim);
     }
     for (const side of [-0.65, 0.65]) {
       const head = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.38), headMaterial);
@@ -824,8 +885,8 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   };
 
   const anchors: WorldAnchors = {
-    spawn: new THREE.Vector3(-30.5, 0.15, -6.2),
-    spawnYaw: Math.PI * 0.85,
+    spawn: new THREE.Vector3(-30.5, 0.15, -4.55),
+    spawnYaw: Math.PI * 0.96,
     phone: new THREE.Vector3(-26.6, 0.96, -8.2),
     door: new THREE.Vector3((S.doorMinX + S.doorMaxX) / 2, 0.15, S.maxZ - 0.9),
     outsideDoor: new THREE.Vector3((S.doorMinX + S.doorMaxX) / 2, 0.15, 1.6),
@@ -851,7 +912,7 @@ export function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, pr
   makeMarker("hub", new THREE.Vector3(31.5, 2.6, 17.2));
 
   // Static geometry batches
-  batch.flush(scene, { castShadow: highQuality, receiveShadow: true });
+  batch.flush(scene, { castShadow: true, receiveShadow: true });
 
   return {
     collision,

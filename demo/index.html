@@ -29,10 +29,10 @@
       <p>PRESENTS</p>
     </div>
     <div class="boot-title">
-      <h1>TRAP WARS</h1>
+      <h1>TRAP <em>WARS</em></h1>
       <p class="boot-tag">Learn money by making moves.</p>
       <div class="boot-bar"><div id="boot-progress"></div></div>
-      <p id="boot-status">Loading the block…</p>
+      <p id="boot-status" role="status">Loading the block…</p>
       <button id="boot-start" hidden>PLAY DAY 1</button>
       <p class="boot-controls" id="boot-controls"></p>
     </div>
@@ -40,24 +40,25 @@
   </section>
 
   <div id="hud">
+    <div id="navigation"><canvas id="radar" width="256" height="256" aria-hidden="true"></canvas><span id="destination"></span></div>
     <div id="topbar">
       <div><small>CASH</small><b id="hud-cash">$0</b></div>
       <div><small>TIME</small><b id="hud-day">DAY 1</b></div>
       <div><small>TODAY</small><b id="hud-actions">3 MOVES</b></div>
     </div>
-    <div id="objective"><small>OBJECTIVE</small><b id="objective-title"></b><span id="objective-detail"></span></div>
+    <div id="objective" aria-live="polite"><small>OBJECTIVE</small><b id="objective-title"></b><span id="objective-detail"></span></div>
     <div id="corner-buttons">
       <span id="mode-badge"></span>
       <button id="btn-quality" title="Graphics quality (G)">GFX</button>
       <button id="btn-sound" title="Sound">SOUND</button>
-      <button id="btn-full" title="Fullscreen">⛶</button>
+      <button id="btn-full" aria-label="Toggle fullscreen" title="Fullscreen">⛶</button>
     </div>
     <div id="prompt" hidden><kbd id="prompt-key">E</kbd><span id="prompt-text"></span></div>
-    <div id="toast"></div>
+    <div id="toast" role="status"></div>
     <div id="phone-hint"><kbd>TAB</kbd> PHONE <i id="phone-badge"></i></div>
     <div id="stick"><div id="knob"></div></div>
     <button id="touch-action"></button>
-    <button id="touch-phone" aria-label="Phone">☎</button>
+    <button id="touch-phone" aria-label="Phone"><svg width="25" height="31" viewBox="0 0 24 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="1" width="18" height="30" rx="4"/><path d="M9 5h6M10 27h4"/></svg></button>
   </div>
 
   <aside id="phone" aria-label="Trap Phone">
@@ -77,14 +78,14 @@
     <b id="dialogue-speaker"></b>
     <p id="dialogue-text"></p>
     <div id="dialogue-choices" hidden></div>
-    <small>CLICK / E TO CONTINUE</small>
+    <small>CONTINUE  ›</small>
   </div>
 
   <div id="clue" hidden>
     <small>WHAT YOU SEE</small>
     <b id="clue-title"></b>
     <p id="clue-body"></p>
-    <span>CLICK / E</span>
+    <span>CONTINUE  ›</span>
   </div>
 
   <section id="market" hidden>

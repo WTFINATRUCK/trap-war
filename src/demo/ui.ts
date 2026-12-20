@@ -74,7 +74,10 @@ export class GameUi {
     card.classList.add("pulse");
   }
 
+  private lastPrompt?: string | null;
   setPrompt(text: string | null, key = "E"): void {
+    if (text === this.lastPrompt) return;
+    this.lastPrompt = text;
     const prompt = $("#prompt");
     prompt.hidden = !text;
     if (text) {
@@ -239,6 +242,7 @@ export class GameUi {
   private renderPhone(): void {
     const run = this.run;
     const screen = $("#phone-screen");
+    screen.scrollTop = 0;
     if (!run) return;
     if (this.phoneTab === "home") {
       screen.innerHTML = `
@@ -312,6 +316,7 @@ export class GameUi {
         <div class="mk-quote"><small>QUOTE · ${ASSET_LABELS[this.selectedAsset]}</small><strong>${money(price)}</strong><span>per unit · 2% spread each way</span></div>
         ${forecast ? `<p class="mk-intel ${forecast.direction}">Word says: ${forecast.magnitudeBand} move ${forecast.direction} by Day ${forecast.expiresDay}.</p>` : `<p class="mk-intel">No intel on this one. Price can move either way.</p>`}
         <div class="mk-qty"><span>QUANTITY</span><div>${[1, 5, 10].map((q) => `<button data-qty="${q}" class="${this.marketQuantity === q ? "active" : ""}">${q}</button>`).join("")}<button data-qty="${Math.max(1, Math.min(maxBuy, 50))}" class="${![1, 5, 10].includes(this.marketQuantity) ? "active" : ""}">MAX</button></div></div>
+        <div class="mk-preview"><span>After purchase</span><b>${buyCost <= run.cash ? money(run.cash - buyCost) + " left" : money(buyCost - run.cash) + " short"}</b></div>
         <div class="mk-actions">
           <button id="mk-buy" ${canAct && buyCost <= run.cash ? "" : "disabled"}>BUY ${this.marketQuantity}<small>${money(buyCost)}</small></button>
           <button id="mk-sell" ${canAct && owned >= this.marketQuantity ? "" : "disabled"}>SELL ${this.marketQuantity}<small>${owned >= this.marketQuantity ? money(sellGross) : `you hold ${owned}`}</small></button>
@@ -319,7 +324,7 @@ export class GameUi {
         <p class="mk-foot">Cash ${money(run.cash)} · ${run.actionsRemaining} move${run.actionsRemaining === 1 ? "" : "s"} left today · Each trade uses a move.</p>
       </div>`;
     const body = $("#market-body");
-    body.querySelectorAll<HTMLButtonElement>("[data-asset]").forEach((button) => button.addEventListener("click", () => { this.selectedAsset = button.dataset.asset!; this.renderMarket(); }));
+    body.querySelectorAll<HTMLButtonElement>("[data-asset]").forEach((button) => button.addEventListener("click", () => { this.selectedAsset = button.dataset.asset!; this.marketQuantity = 1; this.renderMarket(); }));
     body.querySelectorAll<HTMLButtonElement>("[data-qty]").forEach((button) => button.addEventListener("click", () => { this.marketQuantity = Number(button.dataset.qty); this.renderMarket(); }));
     body.querySelector("#mk-buy")?.addEventListener("click", () => this.submitTrade("buy"));
     body.querySelector("#mk-sell")?.addEventListener("click", () => this.submitTrade("sell"));
@@ -329,9 +334,12 @@ export class GameUi {
     if (this.marketBusy || !this.onTrade) return;
     this.marketBusy = true;
     this.renderMarket();
-    await this.onTrade({ side, assetId: this.selectedAsset, quantity: this.marketQuantity });
-    this.marketBusy = false;
-    if (this.marketOpen) this.renderMarket();
+    try {
+      await this.onTrade({ side, assetId: this.selectedAsset, quantity: this.marketQuantity });
+    } finally {
+      this.marketBusy = false;
+      if (this.marketOpen) this.renderMarket();
+    }
   }
 
   // ---------- Story cards ----------
@@ -346,6 +354,7 @@ export class GameUi {
     button.textContent = options.button;
     await new Promise<void>((resolve) => {
       const done = () => {
+        clearTimeout(keyDelay);
         blurFocus();
         button.removeEventListener("click", done);
         window.removeEventListener("keydown", key);
@@ -355,7 +364,7 @@ export class GameUi {
       };
       const key = (event: KeyboardEvent) => { if (["enter", " ", "e"].includes(event.key.toLowerCase())) done(); };
       button.addEventListener("click", done);
-      setTimeout(() => window.addEventListener("keydown", key), 400);
+      const keyDelay = window.setTimeout(() => window.addEventListener("keydown", key), 400);
     });
   }
 
