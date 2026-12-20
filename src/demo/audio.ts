@@ -11,6 +11,24 @@ export class Audio {
   private muted = false;
   private step = 0;
   private echoBus?: AudioNode;
+  private nextBeat=0;
+  private pulse=0;
+  beat(patrol:boolean){
+    if(!this.context||!this.master||this.muted)return;
+    const now=this.context.currentTime;
+    this.nextBeat=Math.max(now,this.nextBeat);
+    while(this.nextBeat<now+.12){
+      const i=this.pulse++%16,t=this.nextBeat;
+      if([0,3,7,10,12].includes(i)){
+        this.voice(i===10?73:55,t,.008,.07,.24,.14,"sine",this.master);
+        this.voice(124,t,.003,.01,.09,.05,"triangle",this.master);
+      }
+      if(i===4||i===12)this.voice(210,t,.002,.01,.08,.045,"triangle",this.master);
+      if(i%2===0||patrol)this.voice(6300,t,.002,.002,.025,.012,"square",this.master);
+      if(patrol&&i%4===0)this.voice(i%8?520:410,t,.09,.1,.18,.025,"sine",this.master);
+      this.nextBeat+=.18;
+    }
+  }
 
   async unlock(): Promise<void> {
     if (this.context) return;
@@ -244,3 +262,4 @@ export class Audio {
     setInterval(beat, 4000);
   }
 }
+

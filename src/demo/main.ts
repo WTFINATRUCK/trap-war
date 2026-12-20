@@ -6,6 +6,9 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { FXAAShader } from "three/addons/shaders/FXAAShader.js";
 import "./demo.css";
+import { Shift } from "./shift";
+import { RushHud } from "./rush-ui";
+import { Floor } from "./floor";
 import { Radar } from "./radar";
 import { Audio } from "./audio";
 import { Character, loadCharacters, loadProps, type CharacterKind } from "./characters";
@@ -87,6 +90,8 @@ const setProgress = (value: number, label: string) => {
 document.querySelector("#boot-controls")!.innerHTML = isTouch
   ? "Drag left to move · Drag right to look · Tap the phone to start"
   : "<kbd>WASD</kbd> move · <kbd>Shift</kbd> run · drag mouse to look · <kbd>E</kbd> interact · <kbd>Tab</kbd> phone · <kbd>G</kbd> graphics";
+const classic = params.get("mode") === "classic";
+if (!classic) { boot.classList.add("title"); document.querySelector("#boot-controls")!.textContent = "Four buyers waiting · Tap Sell or press E"; }
 const studioDone = new Promise((resolve) => setTimeout(resolve, 2700));
 studioDone.then(() => boot.classList.add("title"));
 
@@ -100,12 +105,13 @@ async function start(): Promise<void> {
   const [props, characters, economy] = await Promise.all([
     loadProps(),
     loadCharacters((done, total) => setProgress(0.1 + (done / total) * 0.6, "Waking up the neighborhood…")),
-    connectRunService(),
+    classic ? connectRunService() : null,
   ]);
   setProgress(0.8, "Building the street…");
   await new Promise((resolve) => setTimeout(resolve, 30));
   const world = buildWorld(scene, renderer, props, tier === "high");
   applyTier(tier, world);
+  if (!economy) { new Rush(world, characters); boot.remove(); return; }
   const game = new Game(world, characters, economy.service, economy.run);
   setProgress(0.95, "Warming up the lights…");
   renderer.compile(scene, camera);
@@ -166,26 +172,18 @@ interface Interactable {
   action(): void;
 }
 
-class Game {
-  private step = Step.CheckWord;
-  private readonly timer = new THREE.Timer();
-  private readonly player: Player;
-  private readonly ray: Character;
-  private readonly npcs: Array<{ character: Character; update(delta: number): void }> = [];
-  private readonly interactables: Interactable[] = [];
-  private readonly inspected = new Set<ClueId>();
-  private active: Interactable | null = null;
-  private doorOpen = false;
-  private wentOutside = false;
-  private busy = false;
-  private lastTrade?: { side: "buy" | "sell"; assetId: string; quantity: number; price: number; cashDelta: number };
-  private frames = 0;
-  private sampleTime = 0;
-  private readonly radar = new Radar();
-  private started = false;
-  private readonly heroFill: THREE.PointLight;
-
-  constructor(private readonly world: World, characters: Awaited<ReturnType<typeof loadCharacters>>, private readonly service: RunService, private run: RunView) {
+class Stage {
+  protected readonly timer = new THREE.Timer();
+  protected readonly player: Player;
+  protected readonly ray: Character;
+  protected readonly npcs: Array<{ character: Character; update(delta: number): void }> = [];
+  protected doorOpen = false;
+  protected frames = 0;
+  protected sampleTime = 0;
+  protected readonly radar = new Radar();
+  protected started = false;
+  protected readonly heroFill: THREE.PointLight;
+  constructor(protected readonly world: World, characters: Awaited<ReturnType<typeof loadCharacters>>) {
     const A = world.anchors;
     const hero = new Character(characters.get("courier"), { Shirt: "#393b3f", Pants: "#282c35", Skin: "#874b32" }, 1.8, true);
     hero.play("Idle");
@@ -241,6 +239,161 @@ class Game {
       });
     }
 
+    document.querySelector("#btn-quality")!.addEventListener("click", () => this.cycleQuality());
+    document.querySelector("#btn-sound")!.addEventListener("click", (event) => {
+      (event.currentTarget as HTMLElement).textContent = audio.toggle() ? "SOUND" : "MUTED";
+    });
+    document.querySelector("#btn-full")!.addEventListener("click", () => {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void document.documentElement.requestFullscreen?.().catch(() => undefined);
+    });
+  }
+
+  protected cycleQuality(): void {
+    manualTier = true;
+    const next = TIERS[(TIERS.indexOf(tier) + 1) % TIERS.length];
+    try { localStorage.setItem("trapwars.demo.quality", next); } catch { /* ignore */ }
+    applyTier(next, this.world);
+    ui.toast(`Graphics: ${next.toUpperCase()}`, "gold", 1600);
+  }
+
+  updateActors(delta:number) {
+    this.player.frozen = !input.enabled;
+    this.player.update(delta, input);
+    this.heroFill.position.copy(this.player.position).add(new THREE.Vector3(0, 2.4, 0)).addScaledVector(camera.getWorldDirection(new THREE.Vector3()), -1.2);
+    const seeStreet = this.doorOpen || !this.player.indoors;
+    for (const npc of this.npcs) {
+      npc.character.root.visible = seeStreet;
+      if (seeStreet) npc.update(delta);
+    }
+    this.ray.root.visible = seeStreet;
+    if (seeStreet) this.ray.update(delta);
+
+  }
+
+  render(delta: number): void {
+    this.world.update(delta, this.timer.getElapsed(), this.player.position);
+    const exposure = this.player.indoors ? 1.34 : 1.56;
+    renderer.toneMappingExposure = THREE.MathUtils.damp(renderer.toneMappingExposure, exposure, 3, delta);
+    composer.render(delta);
+  }
+
+  /** Steps quality down if the frame rate stays low, unless the player chose a tier. */
+  protected autoQuality(delta: number): void {
+    if (manualTier || !this.started || tier === "low") return;
+    this.frames++;
+    this.sampleTime += delta;
+    if (this.sampleTime < 5) return;
+    const fps = this.frames / this.sampleTime;
+    this.frames = 0;
+    this.sampleTime = 0;
+    if (fps < 28) {
+      applyTier(TIERS[TIERS.indexOf(tier) - 1], this.world);
+      ui.toast(`Graphics lowered to ${tier.toUpperCase()} for smoother play (G to change).`, "gold", 2600);
+    }
+  }
+}
+
+class Rush extends Stage {
+  private shift = new Shift();
+  private hud = new RushHud(this.shift, cmd => this.action(cmd));
+  private floor: Floor;
+
+  constructor(world:World, characters:Awaited<ReturnType<typeof loadCharacters>>) {
+    super(world, characters);
+    this.started = this.doorOpen = true;
+    world.openDoor();
+    for(const id of ["phone","door","deliveryBoard","crates","corner","ray","hub"]) world.setMarkerVisible(id,false);
+    this.player.frameFeet = true;
+    this.player.place(new THREE.Vector3(-27.22,.15,-4.65),0);
+    this.floor = new Floor(scene,characters);
+    this.floor.update(this.shift,this.player.position,camera,0);
+    world.update(.5,0,this.player.position);
+    ui.onAction = () => this.action("sell");
+    ui.onPhoneButton = () => this.action("phone");
+    ui.showHud(true);
+    const unlock = () => {
+      void audio.unlock().catch(()=>undefined);
+      removeEventListener("pointerdown",unlock);
+      removeEventListener("keydown",unlock);
+    };
+    addEventListener("pointerdown",unlock);
+    addEventListener("keydown",unlock);
+    document.addEventListener("visibilitychange",()=>{this.timer.update();input.clearPressed()});
+    this.loop();
+    if(params.has("debug")) Object.assign(window,{__game:{shift:this.shift,player:this.player}});
+  }
+
+  private action(cmd:string) {
+    const s=this.shift;
+    if(cmd==="phone"){
+      this.hud.toggle();
+      audio.play(this.hud.paused?"phone_open":"phone_close");
+      input.clearPressed();
+      return;
+    }
+    if(this.hud.paused){
+      if(cmd==="skip")s.skip();
+      else if(cmd==="expand")s.expand();
+      else s.buy(cmd);
+      this.hud.drawPanel();
+    } else {
+      if(cmd==="sell") {
+        if(!s.sell())return;
+        audio.play("ui_select",.7);
+        audio.play("trade",.8);
+      }
+      if(cmd==="stock")s.restock();
+      if(cmd==="cool")s.cool();
+      if(cmd==="accept"||cmd==="decline"){
+        if(s.respond(cmd==="accept")) audio.play("reveal",.7);
+      }
+    }
+    this.hud.paint(true);
+  }
+
+  private loop=()=>{
+    requestAnimationFrame(this.loop);
+    this.timer.update();
+    if(document.hidden)return;
+    const dt=Math.min(this.timer.getDelta(),.5), delta=Math.min(dt,.1);
+    if(input.consume("tab"))this.action("phone");
+    if(input.consume("g"))this.cycleQuality();
+    input.enabled=!this.hud.paused;
+    input.update();
+    if(!input.enabled){ input.clearPressed();return }
+    const s=this.shift, news=s.news, patrol=s.patrol, sales=s.sales;
+    s.tick(dt);
+    if(s.sales!==sales)audio.play("trade",.5);
+    if(s.news && s.news!==news)audio.play("phone_open");
+    if(!patrol && s.patrol)audio.play("nightfall",.6);
+    if(input.consume("e")||input.consume("enter")||input.consume(" "))this.action("sell");
+    if(input.consume("r"))this.action("stock");
+    if(input.consume("c"))this.action("cool");
+    if(input.consume("q"))this.action("accept");
+    if(input.consume("x"))this.action("decline");
+    input.clearPressed();
+    this.updateActors(delta);
+    this.floor.update(s,this.player.position,camera,delta);
+    this.radar.update(this.player.position,this.player.cameraYaw,this.player.indoors);
+    this.hud.paint();
+    audio.beat(!!s.patrol);
+    this.render(delta);
+    this.autoQuality(delta);
+  };
+}
+
+class Game extends Stage {
+  private step = Step.CheckWord;
+  private readonly interactables: Interactable[] = [];
+  private readonly inspected = new Set<ClueId>();
+  private active: Interactable | null = null;
+  private wentOutside = false;
+  private busy = false;
+  private lastTrade?: { side: "buy" | "sell"; assetId: string; quantity: number; price: number; cashDelta: number };
+
+  constructor(world: World, characters: Awaited<ReturnType<typeof loadCharacters>>, private readonly service: RunService, private run: RunView) {
+    super(world, characters);
     this.registerInteractables();
     this.wireUi();
     ui.setRun(run);
@@ -437,22 +590,6 @@ class Game {
     };
     ui.onTrade = (request) => this.trade(request);
     ui.onEndDay = () => void this.endDay();
-    document.querySelector("#btn-quality")!.addEventListener("click", () => this.cycleQuality());
-    document.querySelector("#btn-sound")!.addEventListener("click", (event) => {
-      (event.currentTarget as HTMLElement).textContent = audio.toggle() ? "SOUND" : "MUTED";
-    });
-    document.querySelector("#btn-full")!.addEventListener("click", () => {
-      if (document.fullscreenElement) void document.exitFullscreen();
-      else void document.documentElement.requestFullscreen?.().catch(() => undefined);
-    });
-  }
-
-  private cycleQuality(): void {
-    manualTier = true;
-    const next = TIERS[(TIERS.indexOf(tier) + 1) % TIERS.length];
-    try { localStorage.setItem("trapwars.demo.quality", next); } catch { /* ignore */ }
-    applyTier(next, this.world);
-    ui.toast(`Graphics: ${next.toUpperCase()}`, "gold", 1600);
   }
 
   private async trade(request: TradeRequest): Promise<boolean> {
@@ -587,13 +724,6 @@ class Game {
     return best;
   }
 
-  render(delta: number): void {
-    this.world.update(delta, this.timer.getElapsed(), this.player.position);
-    const exposure = this.player.indoors ? 1.34 : 1.56;
-    renderer.toneMappingExposure = THREE.MathUtils.damp(renderer.toneMappingExposure, exposure, 3, delta);
-    composer.render(delta);
-  }
-
   private loop = (): void => {
     requestAnimationFrame(this.loop);
     this.timer.update();
@@ -610,17 +740,7 @@ class Game {
       input.clearPressed();
     }
 
-    this.player.frozen = !input.enabled;
-    this.player.update(delta, input);
-    this.heroFill.position.copy(this.player.position).add(new THREE.Vector3(0, 2.4, 0)).addScaledVector(camera.getWorldDirection(new THREE.Vector3()), -1.2);
-    const seeStreet = this.doorOpen || !this.player.indoors;
-    for (const npc of this.npcs) {
-      npc.character.root.visible = seeStreet;
-      if (seeStreet) npc.update(delta);
-    }
-    this.ray.root.visible = seeStreet;
-    if (seeStreet) this.ray.update(delta);
-
+    this.updateActors(delta);
     if (!this.wentOutside && this.doorOpen && this.player.position.z > 0.3) {
       this.wentOutside = true;
       ui.toast("Street noise rolls in. Read the block before you move.", "gold");
@@ -635,20 +755,7 @@ class Game {
     this.autoQuality(delta);
   };
 
-  /** Steps quality down if the frame rate stays low, unless the player chose a tier. */
-  private autoQuality(delta: number): void {
-    if (manualTier || !this.started || tier === "low") return;
-    this.frames++;
-    this.sampleTime += delta;
-    if (this.sampleTime < 5) return;
-    const fps = this.frames / this.sampleTime;
-    this.frames = 0;
-    this.sampleTime = 0;
-    if (fps < 28) {
-      applyTier(TIERS[TIERS.indexOf(tier) - 1], this.world);
-      ui.toast(`Graphics lowered to ${tier.toUpperCase()} for smoother play (G to change).`, "gold", 2600);
-    }
-  }
+
 }
 
 start().catch((error) => {

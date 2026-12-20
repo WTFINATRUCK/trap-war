@@ -14,6 +14,7 @@ export class Player {
   yaw = 0;
   cameraYaw = 0;
   cameraPitch = 0.103;
+  frameFeet = false;
   frozen = false;
   private velocity = new THREE.Vector2();
   private cameraDistance = 3.57;
@@ -113,6 +114,7 @@ export class Player {
     const position = pivot.clone().add(offset).add(shoulder);
     if (indoors) position.y = Math.min(position.y, LAYOUT.safehouse.height - 0.25);
     const target = this.focus ? pivot.clone().lerp(this.focus.clone().setY(this.focus.y + 1.3), 0.5) : pivot.clone().add(shoulder);
+    if (this.frameFeet && !this.focus) target.y -= this.camera.aspect < .85 ? .33 : .16;
     return { position, target };
   }
 

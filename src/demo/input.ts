@@ -19,6 +19,7 @@ export class Input {
       const key = event.key.toLowerCase();
       this.keys.add(key);
       this.pressed.add(key);
+      if (key === "enter" && document.body.classList.contains("rush") && !document.querySelector("dialog[open]")) event.preventDefault();
       if (["tab", " ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) event.preventDefault();
     });
     window.addEventListener("keyup", (event) => this.keys.delete(event.key.toLowerCase()));
@@ -129,3 +130,4 @@ export class Input {
     this.pressed.clear();
   }
 }
+
